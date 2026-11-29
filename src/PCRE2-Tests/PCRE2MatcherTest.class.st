@@ -530,6 +530,41 @@ PCRE2MatcherTest >> testMatchesInCollect [
 ]
 
 { #category : 'tests' }
+PCRE2MatcherTest >> testMatchesIsAnchoredAtBothEnds [
+	"matches: answers whether any way of matching spans the subject, not whether the leftmost match does: an earlier, shorter alternative or a lazy quantifier must not hide a full match."
+
+	| regex |
+	regex := 'a|ab' asPerlCompatibleRegex.
+	self assert: (regex matches: 'ab').
+	self assert: (regex subexpression: 1) equals: 'ab'.
+	self assert: ('(a|ab)(c|bcd)?' asPerlCompatibleRegex matches: 'abc').
+	self assert: ('a+?' asPerlCompatibleRegex matches: 'aaa').
+	self assert: ('\d{2,}?' asPerlCompatibleRegex matches: '12345').
+	self assert: ('(?:x|y)*?' asPerlCompatibleRegex matches: 'xyx').
+	self assert: ('x*?' asPerlCompatibleRegex matches: '').
+
+	"anchoring at both ends still refuses what does not span the subject"
+	self deny: (regex matches: 'abc').
+	self deny: (regex matches: 'xab').
+	self deny: (regex matches: 'b').
+	self deny: ('a+?' asPerlCompatibleRegex matches: 'aab').
+	self deny: ('(?<=x)ab' asPerlCompatibleRegex matches: 'ab')
+]
+
+{ #category : 'tests' }
+PCRE2MatcherTest >> testMatchesIsAnchoredAtBothEndsOnAJITCompiledPattern [
+	"pcre2_jit_match() ignores PCRE2_ANCHORED and PCRE2_ENDANCHORED, so a JIT-compiled pattern must not take that path for a full match."
+
+	| regex |
+	regex := 'a|ab' asPerlCompatibleRegex.
+	regex isJIT ifFalse: [ ^ self skip: 'JIT is not available' ].
+	self assert: (regex matches: 'ab').
+	self deny: (regex matches: 'xab').
+	self deny: (regex matches: 'abx').
+	self assert: (regex findMatch: 'xab') offsets equals: #( 1 2 )
+]
+
+{ #category : 'tests' }
 PCRE2MatcherTest >> testMatchesPrefix [
 
 	self assert: ('\d+' asPerlCompatibleRegex matchesPrefix: '123').
@@ -669,6 +704,12 @@ PCRE2MatcherTest >> testRegexAPIStreamMatchingCompatibility [
 	regex := '\w+' asPerlCompatibleRegex.
 	self assert: (regex matchesStream: 'hello' readStream).
 	self deny: (regex matchesStream: 'hello there' readStream).
+	stream := 'ab' readStream.
+	self assert: ('a|ab' asPerlCompatibleRegex matchesStream: stream).
+	self assert: stream atEnd.
+	stream := 'abc' readStream.
+	self deny: ('a|ab' asPerlCompatibleRegex matchesStream: stream).
+	self assert: stream position equals: 0.
 	stream := 'hello there' readStream.
 	self assert: (regex matchesStreamPrefix: stream).
 	self assert: stream position equals: 5.

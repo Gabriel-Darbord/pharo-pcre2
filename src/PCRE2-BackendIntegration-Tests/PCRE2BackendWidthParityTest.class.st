@@ -121,6 +121,20 @@ PCRE2BackendWidthParityTest >> testMalformedUTFPatternsReportCompileErrors [
 ]
 
 { #category : 'tests' }
+PCRE2BackendWidthParityTest >> testMatchesIsAnchoredAtBothEnds [
+	"A full match is anchored at both ends at every code-unit width, including over characters that take several code units."
+
+	| emoji |
+	emoji := String with: (Character value: 16r1F600).
+	self assert: ((self compileUTF: 'a|ab') matches: 'ab').
+	self assert: ((self compileUTF: 'a+?') matches: 'aaa').
+	self assert: ((self compileUTF: 'é|é' , emoji) matches: 'é' , emoji).
+	self assert: ((self compileUTF: '.+?') matches: emoji , 'é' , emoji).
+	self deny: ((self compileUTF: 'a|ab') matches: 'abc').
+	self deny: ((self compileUTF: 'é|é' , emoji) matches: 'é' , emoji , 'x')
+]
+
+{ #category : 'tests' }
 PCRE2BackendWidthParityTest >> testRawCodeUnitMatchingWithoutUTF [
 
 	| matcher input |

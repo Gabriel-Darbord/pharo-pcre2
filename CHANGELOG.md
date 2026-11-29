@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **`PCRE2Matcher>>matches:` answers whether any way of matching spans the subject, on every backend and code-unit width.** It used to run an unanchored search and check whether the leftmost match spanned the subject, so a shorter alternative or a lazy quantifier hid a full match: `'a|ab' asPerlCompatibleRegex matches: 'ab'` and `'a+?' asPerlCompatibleRegex matches: 'aaa'` answered false. It now asks for a match anchored at both ends (`PCRE2_ANCHORED | PCRE2_ENDANCHORED`), without the partial options, which PCRE2 refuses with `PCRE2_ENDANCHORED` and which a full match never needs. `pcre2_jit_match()` ignores both anchoring options, so a JIT-compiled pattern runs this one match through `pcre2_match()`, which uses the interpreter for them.
+- **`PCRE2Matcher>>matchesStream:` is a full match of the rest of the stream**, with the same fix, and leaves the stream where it was when it answers false.
+
 ## 2.2.0 — 2026-11-13
 
 ### Added

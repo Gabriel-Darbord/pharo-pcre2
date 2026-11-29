@@ -78,6 +78,19 @@ PCRE2UTF16MatcherTest >> testCompilePatternFromLittleEndianBytes [
 ]
 
 { #category : 'tests' }
+PCRE2UTF16MatcherTest >> testMatchesIsAnchoredAtBothEnds [
+
+	| emoji |
+	self skipIfUTF16Unsupported.
+
+	emoji := self emojiString.
+	self assert: ((PCRE2UTF16Compiler new compile: 'a|ab') matches: 'ab').
+	self assert: ((PCRE2UTF16Compiler new compile: 'a+?') matches: 'aaa').
+	self assert: ((PCRE2UTF16Compiler new compile: 'a|a' , emoji) matches: 'a' , emoji).
+	self deny: ((PCRE2UTF16Compiler new compile: 'a|ab') matches: 'abc')
+]
+
+{ #category : 'tests' }
 PCRE2UTF16MatcherTest >> testSupplementaryCharacterOffsetsUseUTF16CodeUnits [
 
 	| emoji match ranges regex subject |

@@ -52,3 +52,16 @@ PCRE2UTF32MatcherTest >> testCompilePatternFromLittleEndianBytes [
 	self assert: regex pattern equals: 'a+'.
 	self assert: (regex matches: 'aaa')
 ]
+
+{ #category : 'tests' }
+PCRE2UTF32MatcherTest >> testMatchesIsAnchoredAtBothEnds [
+
+	| emoji |
+	self skipIfUTF32Unsupported.
+
+	emoji := String with: (Character value: 16r1F600).
+	self assert: ((PCRE2UTF32Compiler new compile: 'a|ab') matches: 'ab').
+	self assert: ((PCRE2UTF32Compiler new compile: 'a+?') matches: 'aaa').
+	self assert: ((PCRE2UTF32Compiler new compile: 'a|a' , emoji) matches: 'a' , emoji).
+	self deny: ((PCRE2UTF32Compiler new compile: 'a|ab') matches: 'abc')
+]

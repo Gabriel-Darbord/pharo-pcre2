@@ -85,7 +85,7 @@ PCRE2PharoBackendTest >> partialMatch: pattern in: bytes options: matchOptions c
 
 { #category : 'private' }
 PCRE2PharoBackendTest >> startPositionsOf: pattern in: subject [
-	"Where a match was attempted, as a callout at the head of the pattern saw it."
+	"Where an unanchored search attempted a match, as a callout at the head of the pattern saw it."
 
 	| matcher starts |
 	starts := OrderedCollection new.
@@ -93,7 +93,7 @@ PCRE2PharoBackendTest >> startPositionsOf: pattern in: subject [
 	matcher context calloutBlock: [ :event |
 			starts add: event startMatch.
 			0 ].
-	matcher matches: subject.
+	matcher findMatch: subject.
 	^ starts asArray
 ]
 
@@ -913,6 +913,30 @@ PCRE2PharoBackendTest >> testMatchLimit [
 	matcher := self compile: '(*NO_START_OPT)(a|aa)+b'.
 	matcher context matchLimit: 100.
 	self should: [ matcher search: 'aaaaaaaaaaaaaaa' ] raise: PCRE2MatchError
+]
+
+{ #category : 'tests' }
+PCRE2PharoBackendTest >> testMatchesIsAnchoredAtBothEnds [
+	"matches: answers whether any way of matching spans the subject, not whether the leftmost match does: an earlier, shorter alternative or a lazy quantifier must not hide a full match."
+
+	| matcher stream |
+	matcher := self compile: 'a|ab'.
+	self assert: (matcher matches: 'ab').
+	self assert: (matcher subexpression: 1) equals: 'ab'.
+	self assert: ((self compile: '(a|ab)(c|bcd)?') matches: 'abc').
+	self assert: ((self compile: 'a+?') matches: 'aaa').
+	self assert: ((self compile: '\d{2,}?') matches: '12345').
+	self assert: ((self compile: '(?:x|y)*?') matches: 'xyx').
+	self assert: ((self compile: 'x*?') matches: '').
+	stream := 'ab' readStream.
+	self assert: (matcher matchesStream: stream).
+	self assert: stream atEnd.
+
+	self deny: (matcher matches: 'abc').
+	self deny: (matcher matches: 'xab').
+	self deny: (matcher matches: 'b').
+	self deny: ((self compile: 'a+?') matches: 'aab').
+	self deny: ((self compile: '(?<=x)ab') matches: 'ab')
 ]
 
 { #category : 'tests' }

@@ -223,6 +223,33 @@ PCRE2BackendParityTest >> testInvalidUTFSubjectsAreMatchedFragmentByFragment [
 ]
 
 { #category : 'tests' }
+PCRE2BackendParityTest >> testMatchesIgnoresPartialOptions [
+	"A full match is never partial, and PCRE2 refuses partial matching anchored at the end, so matches: leaves the partial options out on both backends."
+
+	| matcher |
+	matcher := self compile: 'ab+'.
+	matcher addOptions: PCRE2 partialHard.
+	self assert: (matcher matches: 'abb').
+	self deny: (matcher matches: 'a').
+	matcher := self compile: 'a|ab'.
+	matcher addOptions: PCRE2 partialSoft.
+	self assert: (matcher matches: 'ab').
+	self deny: (matcher matches: 'abc')
+]
+
+{ #category : 'tests' }
+PCRE2BackendParityTest >> testMatchesIsAnchoredAtBothEnds [
+	"Both backends answer matches: with a match anchored at both ends, so a shorter alternative or a lazy quantifier that wins an unanchored search does not hide a full match."
+
+	#( #( 'a|ab' 'ab' true ) #( 'a+?' 'aaa' true ) #( '(a|ab)(c|bcd)?' 'abc' true ) #( '\d{2,}?' '12345' true )
+	   #( '(?:x|y)*?' 'xyx' true ) #( 'x*?' '' true ) #( 'a|ab' 'abc' false ) #( 'a|ab' 'xab' false ) #( 'a+?' 'aab' false )
+	   #( '(?<=x)ab' 'ab' false ) ) do: [ :case |
+			self
+				assert: ((self compile: case first) matches: case second) == case third
+				description: [ case first , ' matches: ' , case second printString ] ]
+]
+
+{ #category : 'tests' }
 PCRE2BackendParityTest >> testPartialMatchingReportsAssertionsThatWantedMoreSubject [
 	"A word boundary, and an assertion that held only because the subject ends where it does, are reasons PCRE2 answers a partial match rather than a match."
 
