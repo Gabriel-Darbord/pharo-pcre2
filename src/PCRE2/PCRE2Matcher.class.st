@@ -71,10 +71,10 @@ PCRE2Matcher >> calloutSitesDo: aBlock [
 
 { #category : 'private' }
 PCRE2Matcher >> canUseJITForOptions: matchOptions [
-	"Answer whether the pattern has JIT code for the requested matching mode. The jit_match() fast path does not fall back when that mode was not JIT-compiled."
+	"Answer whether the pattern has JIT code for the requested matching mode. The jit_match() fast path does not fall back when that mode was not JIT-compiled, and it does not accept the match-time anchoring options PCRE2_ANCHORED and PCRE2_ENDANCHORED: pcre2_match() runs those through the interpreter."
 
 	isJIT ifFalse: [ ^ false ].
-	(matchOptions bitAnd: PCRE2 noJIT) ~~ 0 ifTrue: [ ^ false ].
+	(matchOptions bitAnd: PCRE2 noJIT | PCRE2 anchored | PCRE2 endAnchored) ~~ 0 ifTrue: [ ^ false ].
 	(matchOptions bitAnd: PCRE2 partialHard) ~~ 0 ifTrue: [ ^ (compiler optionsJIT bitAnd: PCRE2 jitPartialHard) ~~ 0 ].
 	(matchOptions bitAnd: PCRE2 partialSoft) ~~ 0 ifTrue: [ ^ (compiler optionsJIT bitAnd: PCRE2 jitPartialSoft) ~~ 0 ].
 	^ (compiler optionsJIT bitAnd: PCRE2 jitComplete) ~~ 0
@@ -586,16 +586,11 @@ PCRE2Matcher >> matchAllBytes: subject from: start to: end offsetsDo: aBlock [
 PCRE2Matcher >> matchBytes: subject from: start to: end [
 	"Match over an inclusive 1-based code-unit range of prepared storage; answer the match, or nil."
 
-	| match rc |
-	match := self newMatchData.
-	rc := self
-		      matchBytes: subject
-		      from: start
-		      to: end
-		      into: match.
-	rc == PCRE2 errorNoMatch ifTrue: [ ^ nil ].
-	match subject: subject decoder: nil.
-	^ match
+	^ self
+		  matchBytes: subject
+		  from: start
+		  to: end
+		  options: options
 ]
 
 { #category : 'callouts' }
@@ -615,6 +610,23 @@ PCRE2Matcher >> matchBytes: subject from: start to: end into: aPCRE2Match [
 		  to: end
 		  options: options
 		  into: aPCRE2Match
+]
+
+{ #category : 'prepared matching' }
+PCRE2Matcher >> matchBytes: subject from: start to: end options: matchOptions [
+	"Match over an inclusive 1-based code-unit range of prepared storage with matchOptions; answer the match, or nil."
+
+	| match rc |
+	match := self newMatchData.
+	rc := self
+		      matchBytes: subject
+		      from: start
+		      to: end
+		      options: matchOptions
+		      into: match.
+	rc == PCRE2 errorNoMatch ifTrue: [ ^ nil ].
+	match subject: subject decoder: nil.
+	^ match
 ]
 
 { #category : 'prepared matching' }
@@ -673,15 +685,18 @@ PCRE2Matcher >> matchData: aPCRE2Match [
 
 { #category : 'matching' }
 PCRE2Matcher >> matches: subject [
-	"Returns whether the regex fully matches the subject."
+	"Returns whether the regex fully matches the subject. The match is anchored at both ends (PCRE2_ANCHORED | PCRE2_ENDANCHORED), so it succeeds whenever some way of matching spans the whole subject, not only when the leftmost match found by an unanchored search does: 'a|ab' matches 'ab', and 'a+?' matches 'aaa'. A full match is never partial, and PCRE2 refuses partial matching with PCRE2_ENDANCHORED, so the partial options are left out."
 
 	| input match |
 	input := self preparedInputFor: subject.
-	match := self matchBytes: input bytes from: 1 to: input size.
-	(match isNil or: [ match isPartial ]) ifTrue: [ ^ self rememberMatch: nil ].
+	match := self
+		         matchBytes: input bytes
+		         from: 1
+		         to: input size
+		         options: ((options bitClear: PCRE2 partialHard | PCRE2 partialSoft) bitOr: PCRE2 anchored | PCRE2 endAnchored).
+	match ifNil: [ ^ self rememberMatch: nil ].
 	match input: input.
-	match offsetsDo: [ :start :end | ^ self rememberMatch: ((start == 1 and: [ end == input size ]) ifTrue: [ match ]) ].
-	^ self rememberMatch: nil
+	^ self rememberMatch: match
 ]
 
 { #category : 'callouts' }
@@ -767,9 +782,14 @@ PCRE2Matcher >> matchesPrefix: subject calloutsDo: calloutBlock [
 
 { #category : 'matching' }
 PCRE2Matcher >> matchesStream: aStream [
-	"Equivalent of RxMatcher >> #matchesStream:."
+	"Equivalent of RxMatcher >> #matchesStream:: answer whether the regex fully matches the rest of the stream. Leaves the stream at its end when it does, and where it was otherwise."
 
-	^ (self matchesStreamPrefix: aStream) and: [ aStream atEnd ]
+	| start |
+	lastStream := aStream.
+	start := aStream position.
+	(self matches: aStream upToEnd) ifTrue: [ ^ true ].
+	aStream position: start.
+	^ false
 ]
 
 { #category : 'matching' }

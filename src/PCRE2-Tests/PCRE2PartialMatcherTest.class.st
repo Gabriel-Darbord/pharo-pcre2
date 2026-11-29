@@ -22,6 +22,21 @@ PCRE2PartialMatcherTest >> testCompleteMatchingIgnoresPartialResult [
 ]
 
 { #category : 'tests' }
+PCRE2PartialMatcherTest >> testFullMatchingIgnoresPartialOptions [
+	"A full match is never partial, and PCRE2 refuses partial matching anchored at the end, so matches: leaves the partial options out."
+
+	| regex |
+	regex := 'ab+' asPerlCompatibleRegex.
+	regex addOptions: PCRE2 partialHard.
+	self assert: (regex matches: 'abb').
+	self deny: (regex matches: 'a').
+	regex := 'a|ab' asPerlCompatibleRegex.
+	regex addOptions: PCRE2 partialSoft.
+	self assert: (regex matches: 'ab').
+	self deny: (regex matches: 'abc')
+]
+
+{ #category : 'tests' }
 PCRE2PartialMatcherTest >> testHardPartialMatchCanPreferExtendableCompleteMatch [
 
 	| match |
