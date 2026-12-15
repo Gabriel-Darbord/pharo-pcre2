@@ -49,19 +49,6 @@ PCRE2MatchState >> alternations: frames [
 	alternations := frames
 ]
 
-{ #category : 'matching' }
-PCRE2MatchState >> appendTasks: tail [
-
-	| nodes link |
-	nodes := OrderedCollection new.
-	link := tasks.
-	[ link isNotNil ] whileTrue: [
-			nodes add: link first.
-			link := link second ].
-	self tasks: tail.
-	nodes reverseDo: [ :node | self push: node ]
-]
-
 { #category : 'accessing' }
 PCRE2MatchState >> assertions [
 

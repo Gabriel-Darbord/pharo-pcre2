@@ -12,12 +12,6 @@ Class {
 	#package : 'PCRE2-PharoBackend'
 }
 
-{ #category : 'testing' }
-PCRE2SubroutineNode >> canAccept [
-
-	^ true
-]
-
 { #category : 'matching' }
 PCRE2SubroutineNode >> executeIn: engine state: state [
 

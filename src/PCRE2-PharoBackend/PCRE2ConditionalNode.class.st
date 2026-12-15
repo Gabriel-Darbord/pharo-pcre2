@@ -82,6 +82,7 @@ PCRE2ConditionalNode >> elseBranch [
 PCRE2ConditionalNode >> executeIn: engine state: state [
 
 	(prefix ifNil: [ #(  ) ]) do: [ :node | (node executeIn: engine state: state) ifNil: [ ^ nil ] ].
+	engine readsGroupEnds ifTrue: [ state push: PCRE2GroupEndNode new ].
 	state push: ((condition value: engine value: state)
 			 ifTrue: [ thenBranch ]
 			 ifFalse: [ elseBranch ]).
@@ -147,6 +148,14 @@ PCRE2ConditionalNode >> neverRuns: aBoolean [
 PCRE2ConditionalNode >> prefix: nodes [
 
 	prefix := nodes
+]
+
+{ #category : 'parsing' }
+PCRE2ConditionalNode >> repeatMinimum: minimum maximum: maximum greedy: greedy [
+	"PCRE2 ignores the quantifier of a conditional that can never run."
+
+	neverRuns = true ifTrue: [ ^ super repeatMinimum: 1 maximum: 1 greedy: greedy ].
+	^ super repeatMinimum: minimum maximum: maximum greedy: greedy
 ]
 
 { #category : 'accessing' }

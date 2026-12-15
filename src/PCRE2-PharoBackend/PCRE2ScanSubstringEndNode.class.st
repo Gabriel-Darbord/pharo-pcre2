@@ -18,6 +18,18 @@ PCRE2ScanSubstringEndNode >> executeIn: engine state: state [
 	^ super executeIn: engine state: state
 ]
 
+{ #category : 'optimization' }
+PCRE2ScanSubstringEndNode >> possessionIn: analysis [
+
+	^ analysis atGroupEnd
+]
+
+{ #category : 'optimization' }
+PCRE2ScanSubstringEndNode >> possessionKey [
+
+	^ self class
+]
+
 { #category : 'accessing' }
 PCRE2ScanSubstringEndNode >> previousSubject: aSubject [
 

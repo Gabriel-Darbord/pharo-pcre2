@@ -136,20 +136,10 @@ PCRE2UnicodeProperties class >> joinGrapheme: left with: right [
 ]
 
 { #category : 'properties' }
-PCRE2UnicodeProperties class >> matches: key code: code [
+PCRE2UnicodeProperties class >> keyFor: property [
+	"The family and the canonical name of a property, as in sc:latn or bool:alpha."
 
-	| ranges |
-	code > 16r10FFFF ifTrue: [ ^ self isDefaultProperty: key ].
-	ranges := self rangesFor: key.
-	ranges ifNil: [ PCRE2UnsupportedFeature signal: 'Unicode property ' , key ].
-	^ self includes: code in: ranges
-]
-
-{ #category : 'properties' }
-PCRE2UnicodeProperties class >> predicateFor: property [
-	"Answer a character predicate for a script, script extension, bidi class or binary property, named alone or after its family, as in sc= or bc:."
-
-	| normalized catalog delimiter prefix value key ranges |
+	| normalized catalog delimiter prefix value key |
 	normalized := PCRE2UnicodeData normalize: property.
 	catalog := self data at: 'allowedProperties'.
 	((normalized includes: $=) or: [ normalized includes: $: ])
@@ -159,7 +149,7 @@ PCRE2UnicodeProperties class >> predicateFor: property [
 					             ifFalse: [ $: ].
 				prefix := normalized copyUpTo: delimiter.
 				value := normalized copyAfter: delimiter.
-				(#( 'bc' 'bidiclass' ) includes: prefix) ifTrue: [ ^ self predicateFor: 'bidi' , value ].
+				(#( 'bc' 'bidiclass' ) includes: prefix) ifTrue: [ ^ self keyFor: 'bidi' , value ].
 				(catalog includesKey: value) ifFalse: [ self unknownProperty: property ].
 				(#( 'sc' 'script' ) includes: prefix) ifTrue: [ key := 'sc:' , (self alias: value family: 'sc') ].
 				(#( 'scx' 'scriptextensions' ) includes: prefix) ifTrue: [ key := 'scx:' , (self alias: value family: 'sc') ] ]
@@ -174,7 +164,25 @@ PCRE2UnicodeProperties class >> predicateFor: property [
 				key ifNil: [
 						value := self alias: normalized family: 'bool'.
 						(self rangesFor: 'bool:' , value) ifNotNil: [ key := 'bool:' , value ] ] ].
-	key ifNil: [ self unknownProperty: property ].
+	^ key ifNil: [ self unknownProperty: property ]
+]
+
+{ #category : 'properties' }
+PCRE2UnicodeProperties class >> matches: key code: code [
+
+	| ranges |
+	code > 16r10FFFF ifTrue: [ ^ self isDefaultProperty: key ].
+	ranges := self rangesFor: key.
+	ranges ifNil: [ PCRE2UnsupportedFeature signal: 'Unicode property ' , key ].
+	^ self includes: code in: ranges
+]
+
+{ #category : 'properties' }
+PCRE2UnicodeProperties class >> predicateFor: property [
+	"Answer a character predicate for a script, script extension, bidi class or binary property, named alone or after its family, as in sc= or bc:."
+
+	| key ranges |
+	key := self keyFor: property.
 	(#( 'scx:zyyy' 'scx:zinh' 'scx:zzzz' ) includes: key) ifTrue: [ key := 'sc:' , (key copyAfter: $:) ].
 	ranges := (self rangesFor: key) ifNil: [ self unknownProperty: property ].
 	^ [ :character |

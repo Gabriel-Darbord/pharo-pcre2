@@ -70,6 +70,12 @@ PCRE2CaptureNode >> isAnchoredIn: analysis [
 	^ child isAnchoredIn: (analysis withinGroup: index)
 ]
 
+{ #category : 'testing' }
+PCRE2CaptureNode >> isSkippable [
+
+	^ true
+]
+
 { #category : 'optimization' }
 PCRE2CaptureNode >> isStartLineIn: analysis [
 
@@ -98,9 +104,15 @@ PCRE2CaptureNode >> minimumLength [
 ]
 
 { #category : 'optimization' }
-PCRE2CaptureNode >> requiredNode [
+PCRE2CaptureNode >> possessionIn: analysis [
 
-	^ child requiredNode
+	^ analysis enter: child branches end: (PCRE2CaptureEndNode new index: index)
+]
+
+{ #category : 'optimization' }
+PCRE2CaptureNode >> requiredNodeSuchThat: aBlock [
+
+	^ child requiredNodeSuchThat: aBlock
 ]
 
 { #category : 'optimization' }

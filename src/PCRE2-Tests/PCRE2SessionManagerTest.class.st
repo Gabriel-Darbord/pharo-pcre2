@@ -42,6 +42,14 @@ PCRE2SessionManagerTest >> testMatcherSerializationConvenienceRoundTrip [
 ]
 
 { #category : 'tests' }
+PCRE2SessionManagerTest >> testObjectWithoutBackendNeedsNoRestoration [
+	"The matcher of a pattern that did not compile stays in memory without a backend until it is collected."
+
+	self deny: (PCRE2SessionManager new needsRestoration: PCRE2UTF8Matcher new).
+	self assert: (PCRE2SessionManager new needsRestoration: 'a' asPerlCompatibleRegex)
+]
+
+{ #category : 'tests' }
 PCRE2SessionManagerTest >> testShutDownPersistsMatches [
 
 	| manager match regex |

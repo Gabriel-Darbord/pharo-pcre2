@@ -22,9 +22,9 @@ PCRE2PatternNode >> acceptIn: engine state: state [
 
 { #category : 'optimization' }
 PCRE2PatternNode >> acceptsEveryCharacter [
-	"Whether this is the dot of a pattern compiled with dotall, which nothing in the subject refuses."
+	"Whether nothing in the subject refuses this item, as for the dot of a pattern compiled with dotall, or [\s\S]."
 
-	^ false
+	^ self characterKind ifNil: [ false ] ifNotNil: [ :kind | kind type == #allAny ]
 ]
 
 { #category : 'optimization' }
@@ -34,6 +34,13 @@ PCRE2PatternNode >> acceptsEveryCharacterButLineEnds [
 	^ false
 ]
 
+{ #category : 'parsing' }
+PCRE2PatternNode >> asRepeated [
+	"This item as what a quantifier repeats."
+
+	^ self
+]
+
 { #category : 'generating' }
 PCRE2PatternNode >> asciiTable [
 	"The table a written matcher reads to decide whether this item accepts a byte, or nil when it is not one character or a table cannot describe it. Only entries under 128 are read."
@@ -41,14 +48,22 @@ PCRE2PatternNode >> asciiTable [
 	^ nil
 ]
 
-{ #category : 'testing' }
-PCRE2PatternNode >> canAccept [
+{ #category : 'accessing' }
+PCRE2PatternNode >> bracket [
+	"Note that this is the whole body of a group. Only a plain sequence leaves no trace of that of its own."
 
-	^ false
+	^ self
 ]
 
-{ #category : 'optimization' }
-PCRE2PatternNode >> canAutoPossess [
+{ #category : 'accessing' }
+PCRE2PatternNode >> branches [
+	"The alternatives of a group whose body this is."
+
+	^ { self }
+]
+
+{ #category : 'testing' }
+PCRE2PatternNode >> canAccept [
 
 	^ false
 ]
@@ -59,10 +74,31 @@ PCRE2PatternNode >> canBeRepeated [
 	^ true
 ]
 
+{ #category : 'optimization' }
+PCRE2PatternNode >> characterKind [
+	"What PCRE2 compiles this to when it matches one character, or nil."
+
+	^ nil
+]
+
+{ #category : 'accessing' }
+PCRE2PatternNode >> compiledCopies [
+	"How many times PCRE2 writes what this holds into the compiled pattern."
+
+	^ 1
+]
+
 { #category : 'matching' }
 PCRE2PatternNode >> conditionalIn: engine state: state [
 
 	^ (self executeIn: engine state: state) isNotNil
+]
+
+{ #category : 'testing' }
+PCRE2PatternNode >> endsPossessiveLoop [
+	"Whether this is the end of a turn of a group repeated possessively and without limit."
+
+	^ false
 ]
 
 { #category : 'matching' }
@@ -90,6 +126,19 @@ PCRE2PatternNode >> isAnchoredIn: analysis [
 	^ false
 ]
 
+{ #category : 'testing' }
+PCRE2PatternNode >> isAtomicGroup [
+
+	^ false
+]
+
+{ #category : 'testing' }
+PCRE2PatternNode >> isGroup [
+	"Whether PCRE2 compiles this as brackets, and so repeats it as a group rather than as a single item."
+
+	^ true
+]
+
 { #category : 'optimization' }
 PCRE2PatternNode >> isSignificantForStart [
 	"Whether the start optimizations have to look at this node, or can pass over it as PCRE2 does."
@@ -100,6 +149,13 @@ PCRE2PatternNode >> isSignificantForStart [
 { #category : 'testing' }
 PCRE2PatternNode >> isSingleCharacter [
 	"Whether this node matches exactly one character and nothing else, which lets a repetition of it be counted off in one step."
+
+	^ false
+]
+
+{ #category : 'testing' }
+PCRE2PatternNode >> isSkippable [
+	"Whether PCRE2 can look past this group when a repetition allows it to be left out."
 
 	^ false
 ]
@@ -117,12 +173,6 @@ PCRE2PatternNode >> lengthBoundsUsing: groups names: names visited: visited [
 	^ {
 		  self minimumLength.
 		  self maximumLength }
-]
-
-{ #category : 'optimization' }
-PCRE2PatternNode >> literalCharacter [
-
-	^ nil
 ]
 
 { #category : 'accessing' }
@@ -143,18 +193,43 @@ PCRE2PatternNode >> minimumLength [
 	^ 0
 ]
 
+{ #category : 'optimization' }
+PCRE2PatternNode >> possessionIn: analysis [
+	"Whether a repetition before this item can be made possessive, or nil to look at what comes after it. PCRE2 gives up on any item it has no rule for."
+
+	^ self characterKind
+		  ifNil: [ false ]
+		  ifNotNil: [ :kind | analysis compareWith: kind optional: false ]
+]
+
+{ #category : 'optimization' }
+PCRE2PatternNode >> possessionKey [
+	"What PCRE2PossessionAnalysis tells this item apart by."
+
+	^ self
+]
+
+{ #category : 'optimization' }
+PCRE2PatternNode >> possessionOfPossessiveIn: analysis [
+
+	^ self possessionIn: analysis
+]
+
 { #category : 'parsing' }
 PCRE2PatternNode >> repeatMinimum: minimum maximum: maximum greedy: greedy [
 
 	^ PCRE2RepeatNode new
-		  child: self;
+		  child: ((minimum = 1 and: [ maximum = 1 ])
+				   ifTrue: [ self ]
+				   ifFalse: [ self asRepeated ]);
 		  minimum: minimum;
 		  maximum: maximum;
 		  greedy: greedy
 ]
 
 { #category : 'optimization' }
-PCRE2PatternNode >> requiredNode [
+PCRE2PatternNode >> requiredNodeSuchThat: aBlock [
+	"The last character every match has, among those the block accepts, or nil."
 
 	^ nil
 ]

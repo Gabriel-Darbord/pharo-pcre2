@@ -252,6 +252,19 @@ PCRE2PharoBackendTest >> testCalloutMetadataCallbacksAndBacktracking [
 ]
 
 { #category : 'tests' }
+PCRE2PharoBackendTest >> testCalloutsOfNestedRepetitionsAreKeptOnce [
+	"Four million sites, which are enumerated one at a time. The C library refuses a pattern this large."
+
+	| matcher |
+	matcher := PCRE2Compiler new
+		           backend: PCRE2CompilerPharoBackend;
+		           compile: '(?:(?:(?:(?C1)a){100}){200}){200}'.
+	self assert: (matcher backend instVarNamed: #calloutSites) size equals: 1.
+	matcher calloutSitesDo: [ :site | ^ self assert: site number equals: 1 ].
+	self fail
+]
+
+{ #category : 'tests' }
 PCRE2PharoBackendTest >> testCapturedResultsRemainIndependent [
 
 	| matcher first second |
@@ -1284,6 +1297,29 @@ PCRE2PharoBackendTest >> testRelativeAndOctalReferences [
 	self assert: ((self compile: '(a.)\g{-1}Z') matches: 'ababZ').
 	self assert: ((self compile: '\123') matches: 'S').
 	self should: [ self compile: '(a)\g{2}' ] raise: PCRE2CompileError
+]
+
+{ #category : 'tests' }
+PCRE2PharoBackendTest >> testRepetitionGivesBackWhatTheNextItemCanMatch [
+	"PCRE2 makes these repetitions possessive although what follows can match what they took, and finds nothing."
+
+	| options |
+	options := PCRE2 utf | PCRE2 ucp.
+	{
+		('\w+\x{300}' -> #( 97 16r300 )).
+		('\w+\p{Mn}' -> #( 97 16r300 )).
+		('\w+\p{Pc}' -> #( 97 95 )).
+		('\R+\s' -> #( 10 10 )).
+		('\p{scx:Deva}+\p{scx:Beng}' -> #( 16r964 16r964 )).
+		('a\R?.' -> #( 97 13 )) } do: [ :case |
+			| subject |
+			subject := String withAll: (case value collect: [ :code | Character value: code ]).
+			self
+				assert: ((PCRE2Compiler new
+						  backend: PCRE2CompilerPharoBackend;
+						  options: options;
+						  compile: case key) matches: subject)
+				description: case key ]
 ]
 
 { #category : 'tests' }

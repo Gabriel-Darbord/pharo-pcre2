@@ -3,7 +3,7 @@ Extension { #name : 'PCRE2MatcherPharoBackend' }
 { #category : '*PCRE2-PharoBackend-DFA' }
 PCRE2MatcherPharoBackend >> dfaMatch: bytes from: start to: length matchData: data workspace: workspace size: workspaceSize [
 
-	| decoded text mapping initial engine state matches lastIndex options allowed minimum candidate continuation |
+	| decoded text mapping initial engine state matches lastIndex options allowed minimum candidate continuation anchored filtering jumpsToLineStarts |
 	options := matcher options.
 	(workspaceSize < 20 or: [ workspace size < (workspaceSize * 4) ]) ifTrue: [
 		PCRE2MatchError signal: (PCRE2 translateErrorCode: -43) ].
@@ -16,6 +16,7 @@ PCRE2MatcherPharoBackend >> dfaMatch: bytes from: start to: length matchData: da
 	           | PCRE2 dfaShortest | PCRE2 dfaRestart | PCRE2 noUTFCheck | PCRE2 partialSoft | PCRE2 partialHard
 	           | PCRE2 copyMatchedSubject.
 	(options bitAnd: allowed bitInvert) ~= 0 ifTrue: [ PCRE2UnsupportedFeature signal: 'Unknown DFA match option bits' ].
+	self checkPartialOptions: options.
 	decoded := self textAndOffsetsFor: bytes length: length.
 	text := decoded first.
 	mapping := decoded second.
@@ -26,6 +27,7 @@ PCRE2MatcherPharoBackend >> dfaMatch: bytes from: start to: length matchData: da
 	self matchesInvalidUTF ifTrue: [ ^ PCRE2 errorDFAInvalidUTF ].
 	((options bitAnd: PCRE2 noUTFCheck) = 0 and: [ (text isBoundary: start) not ]) ifTrue: [
 		PCRE2MatchError signal: (PCRE2 translateErrorCode: -36) ].
+	(continuation isNil and: [ self lacksRequiredLiteralIn: text options: options ]) ifTrue: [ ^ PCRE2 errorNoMatch ].
 	engine := PCRE2DFAMatchEngine new
 		          subject: text
 		          root: root
@@ -37,28 +39,36 @@ PCRE2MatcherPharoBackend >> dfaMatch: bytes from: start to: length matchData: da
 		          matchOptions: (options bitOr: ((compileOptions bitAnd: PCRE2 endAnchored) bitOr: patternMatchOptions));
 		          calloutBlock: matcher context backend calloutBlock mapping: mapping;
 		          shortest: (options bitAnd: PCRE2 dfaShortest) ~= 0;
-		          autoPossessEnabled: (compileOptions bitAnd: PCRE2 noAutoPossess) = 0;
+		          possession: possession;
 		          workspaceLimit: workspaceSize;
 		          allowEmptyPartial: self allowsEmptyPartial.
-	lastIndex := (continuation isNotNil or: [ ((options bitOr: compileOptions) bitAnd: PCRE2 anchored) ~= 0 ])
+	anchored := continuation isNotNil or: [ ((options bitOr: compileOptions) bitAnd: PCRE2 anchored) ~= 0 ].
+	filtering := continuation isNil and: [ self filtersStartsAnchored: anchored options: options ].
+	jumpsToLineStarts := startLine and: [ anchored not ].
+	lastIndex := anchored
 		             ifTrue: [ initial ]
 		             ifFalse: [ text size ].
 	matcher context offsetLimit ifNotNil: [ :offsetLimit | lastIndex := lastIndex min: offsetLimit ].
 	minimum := self shortestMatchLength.
 	(compileOptions bitAnd: PCRE2 firstLine) ~= 0 ifTrue: [ lastIndex := lastIndex min: (self firstLineEndIn: text from: initial) ].
-	candidate := initial.
+	candidate := jumpsToLineStarts
+		             ifTrue: [ self lineStartFrom: initial in: text matchStart: initial ]
+		             ifFalse: [ initial ].
 	[ candidate <= lastIndex ] whileTrue: [
-			(continuation isNotNil or: [
-					 (compileOptions bitAnd: PCRE2 noStartOptimize) ~= 0 or: [
-						 (options bitAnd: PCRE2 partialSoft | PCRE2 partialHard) ~= 0 or: [ text size - candidate >= minimum ] ] ]) ifTrue: [
+			((filtering not or: [ self canStartAt: candidate in: text options: options ]) and: [
+				 continuation isNotNil or: [
+						 (compileOptions bitAnd: PCRE2 noStartOptimize) ~= 0 or: [
+							 (options bitAnd: PCRE2 partialSoft | PCRE2 partialHard) ~= 0 or: [ text size - candidate >= minimum ] ] ] ]) ifTrue: [
 					state := PCRE2MatchState new
 						         position: candidate;
 						         captures: (Array new: captureCount + 1 * 2 withAll: PCRE2 unsetOffset).
 					state captures at: 1 put: candidate.
 					state push: root.
 					engine beginMatchAt: candidate.
-					matches := continuation ifNil: [ engine allMatches: state ] ifNotNil: [
-							           continuation do: [ :continued | continued captures at: 1 put: initial ].
+					matches := continuation ifNil: [ engine allMatchesFrom: { state } ] ifNotNil: [
+							           continuation do: [ :continued |
+									           continued moveTo: initial.
+									           continued captures at: 1 put: initial ].
 							           engine allMatchesFrom: continuation ].
 					engine abortedCode ifNotNil: [ :code | ^ code ].
 					(engine hardPartialFound and: [ engine partialState isNotNil ]) ifTrue: [
@@ -77,7 +87,8 @@ PCRE2MatcherPharoBackend >> dfaMatch: bytes from: start to: length matchData: da
 			engine partialState ifNotNil: [ :partial |
 					self rememberDFA: engine in: workspace.
 					^ self storePartial: partial mapping: mapping into: data ].
-			candidate := text nextOffsetFrom: candidate ].
+			candidate := self afterLineEndHalfAt: (text nextOffsetFrom: candidate) in: text.
+			jumpsToLineStarts ifTrue: [ candidate := self lineStartFrom: candidate in: text matchStart: initial ] ].
 	engine partialState ifNotNil: [ :partial |
 			self rememberDFA: engine in: workspace.
 			^ self storePartial: partial mapping: mapping into: data ].

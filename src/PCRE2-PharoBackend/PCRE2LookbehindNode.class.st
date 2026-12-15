@@ -53,16 +53,18 @@ PCRE2LookbehindNode >> conditionalIn: engine state: state [
 			| sequence |
 			sequence := PCRE2SequenceNode new children: {
 					            branch.
-					            (PCRE2PositionAssertionNode new position: target) }.
+					            (self pinTo: target) }.
 			(engine subject lookbehindStartsMinimum: (self minimumLengthFor: branch) maximum: (self maximumLengthFor: branch) at: target)
 				do: [ :start |
 						| result |
 						result := engine matchNode: sequence state: (state copy position: start).
+						engine noteBacktrack.
 						result ifNotNil: [
 								state
 									lastCapture: result lastCapture;
 									captures: result captures.
-								^ positive ] ] ].
+								^ positive ] ].
+			engine noteBacktrack ].
 	^ positive not
 ]
 
@@ -76,7 +78,7 @@ PCRE2LookbehindNode >> executeIn: engine state: state [
 			| sequence |
 			sequence := PCRE2SequenceNode new children: {
 					            branch.
-					            (PCRE2PositionAssertionNode new position: target) }.
+					            (self pinTo: target) }.
 			(engine subject lookbehindStartsMinimum: (self minimumLengthFor: branch) maximum: (self maximumLengthFor: branch) at: target)
 				do: [ :start |
 						result := engine matchNode: sequence state: (state copy position: start) propagate: (positive
@@ -84,11 +86,13 @@ PCRE2LookbehindNode >> executeIn: engine state: state [
 								           ifFalse: [ #none ]).
 						result ifNotNil: [
 								positive ifFalse: [ ^ nil ].
+								result accepted ifTrue: [ engine noteBacktrack ].
 								state
 									lastCapture: result lastCapture;
 									captures: result captures;
 									mark: result mark.
-								^ state ] ] ].
+								^ state ] ].
+			engine noteBacktrack ].
 	^ positive ifFalse: [ state ]
 ]
 
@@ -135,6 +139,15 @@ PCRE2LookbehindNode >> nonAtomicIn: engine state: state [
 	^ candidates first
 ]
 
+{ #category : 'private' }
+PCRE2LookbehindNode >> pinTo: target [
+	"What ends a branch at the position the assertion was entered at."
+
+	^ PCRE2PositionAssertionNode new
+		  position: target;
+		  fixedLength: (branches allSatisfy: [ :branch | (self minimumLengthFor: branch) = (self maximumLengthFor: branch) ])
+]
+
 { #category : 'accessing' }
 PCRE2LookbehindNode >> positive [
 
@@ -145,6 +158,16 @@ PCRE2LookbehindNode >> positive [
 PCRE2LookbehindNode >> positive: aBoolean [
 
 	positive := aBoolean
+]
+
+{ #category : 'parsing' }
+PCRE2LookbehindNode >> repeatMinimum: minimum maximum: maximum greedy: greedy [
+	"PCRE2 takes a lookaround repeated without limit as optional once past its minimum, which can at most be 65535."
+
+	^ super
+		  repeatMinimum: minimum
+		  maximum: (maximum ifNil: [ minimum + 1 min: 65535 ])
+		  greedy: greedy
 ]
 
 { #category : 'optimization' }

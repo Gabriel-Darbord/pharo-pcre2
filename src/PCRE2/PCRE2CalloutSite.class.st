@@ -76,6 +76,12 @@ PCRE2CalloutSite >> patternPosition [
 	^ patternPosition
 ]
 
+{ #category : 'initialization' }
+PCRE2CalloutSite >> patternPosition: offset [
+
+	patternPosition := offset
+]
+
 { #category : 'printing' }
 PCRE2CalloutSite >> printOn: aStream [
 

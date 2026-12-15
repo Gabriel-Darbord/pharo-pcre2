@@ -12,9 +12,13 @@ Class {
 }
 
 { #category : 'optimization' }
-PCRE2CodeUnitNode >> canAutoPossess [
+PCRE2CodeUnitNode >> characterKind [
 
-	^ true
+	^ PCRE2CharacterKind
+		  type: (unicodeWideUnit
+				   ifTrue: [ #codeUnit ]
+				   ifFalse: [ #allAny ])
+		  predicate: nil
 ]
 
 { #category : 'matching' }
@@ -26,6 +30,12 @@ PCRE2CodeUnitNode >> executeIn: engine state: state [
 	engine noteInspectionAt: state position.
 	state position: state position + 1.
 	^ state
+]
+
+{ #category : 'testing' }
+PCRE2CodeUnitNode >> isGroup [
+
+	^ false
 ]
 
 { #category : 'accessing' }

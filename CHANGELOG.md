@@ -30,6 +30,17 @@ This release follows PCRE2 10.50. The C binding keeps working with older 10.x li
 - **A match the C library refuses has no mark.** The mark was read after an error too, where PCRE2 leaves the one of the match before, or, before 10.50, an uninitialized pointer that could crash the VM.
 - **A callout that ends a match in the Pharo backend ends it at once**, also from inside a lookaround or an atomic group, and in DFA matching. Other alternatives used to run first, and a later callout could change the result.
 
+- **The Pharo backend follows PCRE2 in more of what a match reports:**
+  - Where CRLF can end a line, a search that failed at a CR does not try the LF after it, unless the pattern names CR or LF. `(*CRLF)\W\z` used to match the second half of a final CRLF.
+  - A `\K` reached through a subroutine call in a lookaround can no longer put the start of a match after its end: that is an error, as in PCRE2 10.47 and later.
+  - Callout events carry the flags and item lengths PCRE2 gives, and come nearly always as often: repetitions are made possessive by the same rules, including before an assertion, and a class such as `[\s\S]` repeated from the start anchors the pattern as `.*` does.
+  - DFA matching lists the same matches and partial matches, but for a few cases given in the documentation. It now refuses `\K` and a lookbehind of variable length, and a restarted match goes on from any start offset.
+  - A hard partial match waits for the LF after a final CR that `\R` matched.
+  - Partial matching with `PCRE2_ENDANCHORED` is an error.
+  - `info:` answers `PCRE2 infoHasCrOrLf`, and counts `\A` in `PCRE2 infoMaxLookbehind`.
+  - The callouts of a repeated group are kept once and enumerated on demand, so compiling nested repetitions takes neither the time nor the memory of every copy.
+- **Saving an image no longer fails after a pattern did not compile.** The C binding asked each matcher in memory for its backend, and the matcher of an invalid pattern has none.
+
 ## 2.2.1 — 2026-11-29
 
 ### Fixed

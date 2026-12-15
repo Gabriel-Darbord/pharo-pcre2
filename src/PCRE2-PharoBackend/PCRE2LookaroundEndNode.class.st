@@ -17,6 +17,7 @@ Class {
 PCRE2LookaroundEndNode >> acceptIn: engine state: state [
 
 	state assertions ifNotNil: [ :frame | engine trimChoicesTo: frame first ].
+	engine noteBacktrack.
 	self executeIn: engine state: state.
 	^ true
 ]
@@ -43,6 +44,12 @@ PCRE2LookaroundEndNode >> position: offset assertions: assertions alternations: 
 	position := offset.
 	previousAssertions := assertions.
 	previousAlternations := alternatives
+]
+
+{ #category : 'optimization' }
+PCRE2LookaroundEndNode >> possessionKey [
+
+	^ self class
 ]
 
 { #category : 'diagnostics' }

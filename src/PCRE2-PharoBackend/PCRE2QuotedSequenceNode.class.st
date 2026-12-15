@@ -9,6 +9,13 @@ Class {
 }
 
 { #category : 'parsing' }
+PCRE2QuotedSequenceNode >> beginPossessive [
+	"The quantifier stands on the last quoted character."
+
+	children last beginPossessive
+]
+
+{ #category : 'parsing' }
 PCRE2QuotedSequenceNode >> repeatMinimum: minimum maximum: maximum greedy: greedy [
 	"The quantifier repeats the last quoted character only; the parser keeps the sequence."
 

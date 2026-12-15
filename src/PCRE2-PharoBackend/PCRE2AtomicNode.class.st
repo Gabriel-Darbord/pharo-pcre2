@@ -73,6 +73,18 @@ PCRE2AtomicNode >> isAnchoredIn: analysis [
 	^ child isAnchoredIn: (self analysisWithin: analysis)
 ]
 
+{ #category : 'testing' }
+PCRE2AtomicNode >> isAtomicGroup [
+
+	^ possessive ~= true
+]
+
+{ #category : 'testing' }
+PCRE2AtomicNode >> isSkippable [
+
+	^ true
+]
+
 { #category : 'optimization' }
 PCRE2AtomicNode >> isStartLineIn: analysis [
 
@@ -97,6 +109,14 @@ PCRE2AtomicNode >> minimumLength [
 	^ child minimumLength
 ]
 
+{ #category : 'optimization' }
+PCRE2AtomicNode >> possessionIn: analysis [
+	"A possessive quantifier leaves a single character as it is, and wraps a group repeated with a limit."
+
+	possessive = true ifFalse: [ ^ analysis enter: child branches end: PCRE2GroupEndNode atomic ].
+	^ child possessionOfPossessiveIn: analysis
+]
+
 { #category : 'accessing' }
 PCRE2AtomicNode >> possessive: aBoolean [
 
@@ -104,9 +124,9 @@ PCRE2AtomicNode >> possessive: aBoolean [
 ]
 
 { #category : 'optimization' }
-PCRE2AtomicNode >> requiredNode [
+PCRE2AtomicNode >> requiredNodeSuchThat: aBlock [
 
-	^ child requiredNode
+	^ child requiredNodeSuchThat: aBlock
 ]
 
 { #category : 'optimization' }

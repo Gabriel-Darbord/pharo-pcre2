@@ -7,7 +7,8 @@ Class {
 	#instVars : [
 		'predicate',
 		'character',
-		'table'
+		'table',
+		'kind'
 	],
 	#category : 'PCRE2-PharoBackend',
 	#package : 'PCRE2-PharoBackend'
@@ -38,12 +39,6 @@ PCRE2CharacterNode >> asciiTable [
 	^ table ifNil: [ self class tableFor: predicate ]
 ]
 
-{ #category : 'optimization' }
-PCRE2CharacterNode >> canAutoPossess [
-
-	^ true
-]
-
 { #category : 'accessing' }
 PCRE2CharacterNode >> character [
 
@@ -54,6 +49,12 @@ PCRE2CharacterNode >> character [
 PCRE2CharacterNode >> character: aCharacter [
 
 	character := aCharacter
+]
+
+{ #category : 'optimization' }
+PCRE2CharacterNode >> characterKind [
+
+	^ kind ifNil: [ kind := PCRE2CharacterKind codesOf: character acceptedBy: predicate ]
 ]
 
 { #category : 'matching' }
@@ -100,15 +101,21 @@ PCRE2CharacterNode >> firstLiteral [
 ]
 
 { #category : 'testing' }
+PCRE2CharacterNode >> isGroup [
+
+	^ false
+]
+
+{ #category : 'testing' }
 PCRE2CharacterNode >> isSingleCharacter [
 
 	^ true
 ]
 
-{ #category : 'optimization' }
-PCRE2CharacterNode >> literalCharacter [
+{ #category : 'accessing' }
+PCRE2CharacterNode >> kind: aCharacterKind [
 
-	^ character
+	kind := aCharacterKind
 ]
 
 { #category : 'accessing' }
@@ -136,9 +143,9 @@ PCRE2CharacterNode >> predicate: aBlock [
 ]
 
 { #category : 'optimization' }
-PCRE2CharacterNode >> requiredNode [
+PCRE2CharacterNode >> requiredNodeSuchThat: aBlock [
 
-	^ self
+	^ (aBlock value: self) ifTrue: [ self ]
 ]
 
 { #category : 'optimization' }
