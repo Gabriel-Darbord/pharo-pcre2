@@ -32,7 +32,11 @@ For the regular expression syntax itself, see the [official PCRE2 documentation]
 
 ## Pharo Versions
 
-Developed on Pharo 14 and targeting Pharo 15. Pharo 10, 11, 12, 13, 14 and 15 are verified in CI, with and without the C library.
+Developed on Pharo 14 and targeting Pharo 15. Pharo 10, 11, 12, 13, 14 and 15 are verified in CI, and the C library on 10, 14 and 15.
+
+## PCRE2 Versions
+
+The Pharo backend follows PCRE2 10.50. The FFI backend accepts any PCRE2 10.x library. CI tests it with 10.50 and with the version Ubuntu packages.
 
 ## License
 

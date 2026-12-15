@@ -49,10 +49,16 @@ sudo apt install libpcre2-dev   # Linux
 brew install pcre2              # macOS
 ```
 
-The UTF-16 and UTF-32 libraries are optional; [Lifecycle.md](Lifecycle.md#native-library) says how the backend binds them. Ask the library for its version from Pharo:
+The UTF-16 and UTF-32 libraries are optional; [Lifecycle.md](Lifecycle.md#native-library) says how the backend binds them. The backend accepts any PCRE2 10.x library, but some features need a recent one. Ask the library for its version from Pharo:
 
 ```smalltalk
 LibPCRE2UTF8 config: PCRE2 configVersion
+```
+
+The Pharo backend needs no library. It answers the PCRE2 version it follows, as the major and minor numbers:
+
+```smalltalk
+PCRE2CompilerPharoBackend compatibleVersion
 ```
 
 ## Compile a Pattern
