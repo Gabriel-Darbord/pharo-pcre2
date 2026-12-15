@@ -247,7 +247,15 @@ events := OrderedCollection new.
     0 ].
 ```
 
-The block receives a `PCRE2CalloutEvent`. Answer an integer PCRE2 return code to control matching, or answer anything else to continue.
+The block receives a `PCRE2CalloutEvent`, and its answer decides what the match does next:
+
+| Answer | Effect |
+| --- | --- |
+| 0, or anything that is not an integer | The match continues. |
+| A positive integer | The match fails at this point and backtracks. |
+| `PCRE2 errorNoMatch` | The match ends, and finds nothing. DFA matching with a C library older than 10.50 fails at this start only, and tries the next one. |
+| `PCRE2 errorCalloutMax` or lower | The match ends with a `PCRE2MatchError` for that code. |
+| Any other negative integer | Reserved by PCRE2: the match ends with the error of `PCRE2 errorCallout`. |
 
 Substitution callouts are available on substitution variants ending in `calloutsDo:`. The block receives a `PCRE2SubstitutionCalloutEvent`.
 

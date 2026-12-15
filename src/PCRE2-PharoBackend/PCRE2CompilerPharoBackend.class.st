@@ -11,7 +11,7 @@ Class {
 { #category : 'accessing' }
 PCRE2CompilerPharoBackend class >> compatibleVersion [
 
-	^ #( 10 49 )
+	^ #( 10 50 )
 ]
 
 { #category : 'testing' }

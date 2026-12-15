@@ -110,8 +110,7 @@ PCRE2Test >> testAllOptions [
 					              (8 -> #notEmptyAtStart).
 					              (16 -> #partialSoft).
 					              (32 -> #partialHard).
-					              (8192 -> #noJIT).
-					              (16384 -> #copyMatchedSubject) })).
+					              (1073741824 -> #noUTFCheck) })).
 			            (#match -> (Dictionary newFrom: {
 					              (1 -> #notBOL).
 					              (2 -> #notEOL).
@@ -146,7 +145,8 @@ PCRE2Test >> testCurrentDiagnosticCodes [
 
 	self assert: (PCRE2 translateErrorCode: 198) equals: 'octal digit missing after \0 (PCRE2_EXTRA_NO_BS0 is set)'.
 	self assert: (PCRE2 translateErrorCode: 207) equals: 'extended character class nesting is too deep'.
-	self assert: (PCRE2 translateErrorCode: -75) equals: 'disallowed use of \K in lookaround'
+	self assert: (PCRE2 translateErrorCode: -75) equals: 'disallowed use of \K in lookaround'.
+	self assert: (PCRE2 translateErrorCode: PCRE2 errorBadOffsetLimitValue) equals: 'bad offset limit value'
 ]
 
 { #category : 'tests' }
@@ -155,7 +155,7 @@ PCRE2Test >> testOptionsFor [
 	self assert: (PCRE2 optionsFor: #compile) size equals: 31.
 	self assert: (PCRE2 optionsFor: #jit_compile) size equals: 3.
 	self assert: (PCRE2 optionsFor: #match) size equals: 12.
-	self assert: (PCRE2 optionsFor: #jit_match) size equals: 8.
+	self assert: (PCRE2 optionsFor: #jit_match) size equals: 7.
 	self assert: (PCRE2 optionsFor: #dfa_match) size equals: 12.
 	self assert: (PCRE2 optionsFor: #substitute) size equals: 11.
 	self assert: (PCRE2 optionsFor: #convert) size equals: 7

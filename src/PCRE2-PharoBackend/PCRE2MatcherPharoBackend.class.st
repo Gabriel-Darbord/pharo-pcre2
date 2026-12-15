@@ -75,6 +75,16 @@ PCRE2MatcherPharoBackend >> canStartAt: offset in: text [
 ]
 
 { #category : 'matching' }
+PCRE2MatcherPharoBackend >> checkOffsetLimitIn: text [
+	"Refuse the offset limit of the match context when it lies beyond the subject, or when the pattern was not compiled to take one."
+
+	| offsetLimit |
+	offsetLimit := matcher context offsetLimit ifNil: [ ^ self ].
+	offsetLimit > text size ifTrue: [ PCRE2MatchError signal: (PCRE2 translateErrorCode: PCRE2 errorBadOffsetLimitValue) ].
+	(compileOptions bitAnd: PCRE2 useOffsetLimit) = 0 ifTrue: [ PCRE2MatchError signal: (PCRE2 translateErrorCode: -56) ]
+]
+
+{ #category : 'matching' }
 PCRE2MatcherPharoBackend >> codeUnitWidth [
 
 	^ matcher codeUnitWidth
@@ -270,6 +280,7 @@ PCRE2MatcherPharoBackend >> match: bytes from: start to: length options: matchOp
 	text := decoded first.
 	mapping := decoded second.
 	(start between: 0 and: text size) ifFalse: [ PCRE2MatchError signal: 'bad offset value' ].
+	self checkOffsetLimitIn: text.
 	self matchesInvalidUTF ifTrue: [
 			^ self
 				  matchFragmentsIn: text
@@ -320,20 +331,17 @@ PCRE2MatcherPharoBackend >> matchFragmentsIn: text from: start mapping: mapping 
 PCRE2MatcherPharoBackend >> matchIn: text from: begin matchStart: origin mapping: mapping options: matchOptions matchData: matchData [
 	"Search text, possibly one fragment of a larger subject, for a match beginning at or after begin. \G and PCRE2_NOT_EMPTY_AT_START refer to origin, the offset the caller asked to match from."
 
-	| engine state result anchored lastIndex converted rc offsetLimit candidate filtering jumpsToLineStarts optimizing generated |
+	| engine state result anchored lastIndex converted rc candidate filtering jumpsToLineStarts optimizing generated |
 	optimizing := (compileOptions bitAnd: PCRE2 noStartOptimize) = 0 and: [
 		              (matchOptions bitAnd: PCRE2 partialSoft | PCRE2 partialHard) = 0 ].
 	(optimizing and: [
 		 requiredCharacter isNotNil and: [ (text anyCodeSatisfy: [ :code | requiredCharacter acceptsCode: code ]) not ] ]) ifTrue: [
 		^ PCRE2 errorNoMatch ].
 	anchored := ((matchOptions bitOr: compileOptions) bitAnd: PCRE2 anchored) ~= 0.
-	offsetLimit := matcher context offsetLimit.
-	offsetLimit ifNotNil: [
-		(compileOptions bitAnd: PCRE2 useOffsetLimit) = 0 ifTrue: [ PCRE2MatchError signal: (PCRE2 translateErrorCode: -56) ] ].
 	lastIndex := anchored
 		             ifTrue: [ begin ]
 		             ifFalse: [ text size ].
-	offsetLimit ifNotNil: [ lastIndex := lastIndex min: offsetLimit ].
+	matcher context offsetLimit ifNotNil: [ :offsetLimit | lastIndex := lastIndex min: offsetLimit ].
 	(compileOptions bitAnd: PCRE2 firstLine) ~= 0 ifTrue: [ lastIndex := lastIndex min: (self firstLineEndIn: text from: begin) ].
 	(self canRunGeneratedIn: text options: matchOptions) ifTrue: [
 			generated := self

@@ -1397,7 +1397,7 @@ PCRE2PharoBackendTest >> testSubroutineRetainedCapturesAndVersionConditions [
 			PCRE2 unsetOffset.
 			1.
 			2 }.
-	self assert: ((self compile: '(?(VERSION>=10.49)yes|no)') matches: 'yes').
+	self assert: ((self compile: '(?(VERSION>=10.50)yes|no)') matches: 'yes').
 	self assert: ((self compile: '(?(VERSION=10.0)yes|no)') matches: 'no').
 	self assert: ((self compile: '(?<VERSION>a)(?(VERSION)b|c)') matches: 'ab')
 ]

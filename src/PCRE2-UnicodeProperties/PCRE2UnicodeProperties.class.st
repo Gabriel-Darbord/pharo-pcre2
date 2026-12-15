@@ -1,5 +1,5 @@
 "
-The Unicode properties Pharo has no table for, at Unicode 17.0.0 with the property names of PCRE2 10.49: scripts and script extensions, bidi classes, binary properties, the grapheme cluster breaks of `\X`, and the script masks of script runs.
+The Unicode properties Pharo has no table for, at Unicode 17.0.0 with the property names of PCRE2 10.50: scripts and script extensions, bidi classes, binary properties, the grapheme cluster breaks of `\X`, and the script masks of script runs.
 
 Loading this package registers me with `PCRE2UnicodeData`; without me, a pattern that uses one of them fails to compile with `PCRE2UnsupportedFeature`. `data` keeps the property ranges packed in a `PCRE2PackedProperties`.
 "

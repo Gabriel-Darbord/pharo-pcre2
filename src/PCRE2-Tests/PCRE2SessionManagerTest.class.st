@@ -189,7 +189,7 @@ PCRE2SessionManagerTest >> testStartUpRestoresConvertContext [
 	LibPCRE2 supportsPatternConversion ifFalse: [ self skip ].
 	manager := PCRE2MockSessionManager new.
 	context := LibPCRE2UTF8 newConvertContext.
-	context globEscape: $!.
+	context globEscape: $%.
 	context globSeparator: $/.
 	manager objectsToRestore: { context }.
 	context finalize.
@@ -198,7 +198,7 @@ PCRE2SessionManagerTest >> testStartUpRestoresConvertContext [
 	manager startUp.
 
 	self deny: context isNull.
-	self assert: context globEscape equals: $! asciiValue.
+	self assert: context globEscape equals: $% asciiValue.
 	self assert: context globSeparator equals: $/ asciiValue
 ]
 

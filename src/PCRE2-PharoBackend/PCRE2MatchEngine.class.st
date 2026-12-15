@@ -58,6 +58,13 @@ PCRE2MatchEngine >> accept: state [
 PCRE2MatchEngine >> acceptsEndOf: aState [
 
 	((self matchOptions bitAnd: PCRE2 endAnchored) ~= 0 and: [ aState position ~= subject size ]) ifTrue: [ ^ false ].
+	^ self acceptsLengthOf: aState
+]
+
+{ #category : 'accessing' }
+PCRE2MatchEngine >> acceptsLengthOf: aState [
+	"Whether the match options allow what this state matched to be empty, if it is."
+
 	aState position = aState captures first ifFalse: [ ^ true ].
 	(self matchOptions bitAnd: PCRE2 notEmpty) ~= 0 ifTrue: [ ^ false ].
 	^ (self matchOptions bitAnd: PCRE2 notEmptyAtStart) = 0 or: [ aState position ~= initialPosition ]
@@ -128,14 +135,13 @@ PCRE2MatchEngine >> callout: site state: state [
 		         initializeSite: site
 		         captures: values
 		         captureLast: state lastCapture
-		         start: (codeUnitMapping at: candidateStart + 1)
+		         start: (codeUnitMapping at: state captures first + 1)
 		         position: (codeUnitMapping at: state position + 1)
 		         subjectLength: codeUnitMapping last
 		         flags: calloutFlags
 		         mark: state mark.
 	calloutFlags := 0.
-	result := calloutBlock value: event.
-	result isInteger ifFalse: [ ^ state ].
+	result := PCRE2 calloutResultFor: (calloutBlock value: event).
 	result = 0 ifTrue: [ ^ state ].
 	result < 0 ifTrue: [
 			abortedCode := result.
@@ -337,8 +343,7 @@ PCRE2MatchEngine >> matchNode: node state: state propagate: mode [
 		alternations: nil;
 		assertions: nil;
 		push: node.
-	matchOptions := matchOptions bitAnd:
-		                PCRE2 notBOL | PCRE2 notEOL | PCRE2 partialSoft | PCRE2 partialHard | PCRE2 disableRecurseloopCheck.
+	matchOptions := self nestedOptions.
 	[
 		result := self run: nested.
 		failure := failureControl ] ensure: [
@@ -372,6 +377,13 @@ PCRE2MatchEngine >> matchOptions [
 PCRE2MatchEngine >> matchOptions: anInteger [
 
 	matchOptions := anInteger
+]
+
+{ #category : 'private' }
+PCRE2MatchEngine >> nestedOptions [
+	"The match options that also hold inside a nested match. Anchoring and the refusal of an empty match are about the whole match only."
+
+	^ self matchOptions bitAnd: PCRE2 notBOL | PCRE2 notEOL | PCRE2 partialSoft | PCRE2 partialHard | PCRE2 disableRecurseloopCheck
 ]
 
 { #category : 'choices' }
@@ -457,7 +469,7 @@ PCRE2MatchEngine >> run: aState [
 							steps > limit ifTrue: [ PCRE2MatchError signal: 'match limit exceeded' ].
 							node := state pop.
 							state := self executeNode: node state: state.
-							hardPartialFound ifTrue: [ ^ nil ] ] ] ].
+							(hardPartialFound or: [ abortedCode isNotNil ]) ifTrue: [ ^ nil ] ] ] ].
 	^ nil
 ]
 
@@ -465,21 +477,22 @@ PCRE2MatchEngine >> run: aState [
 PCRE2MatchEngine >> scanRepeat: node state: aState [
 	"Count off a repetition of single characters in one step, keeping the shorter runs as one choice. A run only moves forward, so only its first and last positions read are recorded, and it costs no steps, as in PCRE2."
 
-	| scan count read next |
-	scan := node child countIn: self from: aState position limit: node maximum.
+	| scan count read next start |
+	start := aState position.
+	scan := node child countIn: self from: start limit: node maximum.
 	count := scan first.
 	read := scan third.
 	read ifNotNil: [
-			self noteInspectionAt: aState position.
+			self noteInspectionAt: start.
 			self noteInspectionAt: read ].
 	aState position: scan second.
 	((node maximum isNil or: [ count < node maximum ]) and: [ scan second >= subject size ]) ifTrue: [ self notePartial: aState ].
 	count < node minimum ifTrue: [ ^ nil ].
 	count > node minimum ifTrue: [
 			next := aState copy.
-			next push: (PCRE2CharacterRepeatFrame new
-					 repeat: node;
-					 count: count).
+			next push: (PCRE2CharacterRepeatFrame new shortest: (node minimum = 0
+						  ifTrue: [ start ]
+						  ifFalse: [ (node child countIn: self from: start limit: node minimum) second ])).
 			self enqueue: next ].
 	^ aState
 ]

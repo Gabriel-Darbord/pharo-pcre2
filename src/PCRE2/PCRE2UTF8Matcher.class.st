@@ -37,3 +37,9 @@ PCRE2UTF8Matcher >> preparedInputFor: aStringOrInput [
 
 	^ aStringOrInput asPCRE2UTF8Input
 ]
+
+{ #category : 'private' }
+PCRE2UTF8Matcher >> startsCharacterAt: offset in: bytes [
+
+	^ offset >= bytes size or: [ ((bytes at: offset + 1) asInteger bitAnd: 16rC0) ~= 16r80 ]
+]

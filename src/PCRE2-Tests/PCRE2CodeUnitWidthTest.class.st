@@ -559,8 +559,8 @@ PCRE2CodeUnitWidthTest >> testLibraryCanUseConvertContext [
 	LibPCRE2 supportsPatternConversion ifFalse: [ self skip ].
 
 	context := libraryClass newConvertContext.
-	context globEscape: $!.
-	regex := self compiler compile: (libraryClass convertGlob: 'file!*.st' context: context).
+	context globEscape: $%.
+	regex := self compiler compile: (libraryClass convertGlob: 'file%*.st' context: context).
 
 	self assert: regex class equals: matcherClass.
 	self assert: (regex matches: 'file*.st').
