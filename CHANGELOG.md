@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.3.0 — 2026-12-15
 
 This release follows PCRE2 10.50. The C binding keeps working with older 10.x libraries.
 
@@ -29,7 +29,6 @@ This release follows PCRE2 10.50. The C binding keeps working with older 10.x li
 - **An automatic callout no longer comes between a written callout and the item after it** in the Pharo backend.
 - **A match the C library refuses has no mark.** The mark was read after an error too, where PCRE2 leaves the one of the match before, or, before 10.50, an uninitialized pointer that could crash the VM.
 - **A callout that ends a match in the Pharo backend ends it at once**, also from inside a lookaround or an atomic group, and in DFA matching. Other alternatives used to run first, and a later callout could change the result.
-
 - **The Pharo backend follows PCRE2 in more of what a match reports:**
   - Where CRLF can end a line, a search that failed at a CR does not try the LF after it, unless the pattern names CR or LF. `(*CRLF)\W\z` used to match the second half of a final CRLF.
   - A `\K` reached through a subroutine call in a lookaround can no longer put the start of a match after its end: that is an error, as in PCRE2 10.47 and later.
