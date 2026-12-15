@@ -52,6 +52,12 @@ PCRE2CaptureEndNode >> possessionIn: analysis [
 	^ analysis atCaptureEnd
 ]
 
+{ #category : 'optimization' }
+PCRE2CaptureEndNode >> possessionKey [
+
+	^ self class
+]
+
 { #category : 'diagnostics' }
 PCRE2CaptureEndNode >> runtimeStorageSize [
 

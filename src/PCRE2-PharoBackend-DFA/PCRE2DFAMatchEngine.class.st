@@ -167,7 +167,10 @@ PCRE2DFAMatchEngine >> matchNode: node state: state propagate: mode [
 		          push: node;
 		          yourself.
 	results := self nestedMatchesOf: nested state: state.
-	^ results ifNotEmpty: [ results first ] ifEmpty: [ nil ]
+	results ifEmpty: [ ^ nil ].
+	^ results first
+		  captures: state captures copy;
+		  yourself
 ]
 
 { #category : 'matching' }
@@ -178,9 +181,12 @@ PCRE2DFAMatchEngine >> matchesPartially [
 
 { #category : 'matching' }
 PCRE2DFAMatchEngine >> nestedMatchesOf: nested state: state [
-	"All the matches of a state run on its own. The anchoring, the shortest match and the refusal of an empty match are about the whole match only."
+	"All the matches of a state run on its own. The anchoring, the shortest match and the refusal of an empty match are about the whole match only. A callout inside is told that the match starts where this one does."
 
 	| savedChoices savedOptions savedShortest savedRestart savedEnclosing savedEnd |
+	nested captures: (nested captures copy
+			 at: 1 put: nested position;
+			 yourself).
 	savedChoices := choices.
 	savedEnclosing := enclosingTasks.
 	enclosingTasks := {
@@ -212,6 +218,11 @@ PCRE2DFAMatchEngine >> noteEndOfSubject: state [
 PCRE2DFAMatchEngine >> noteUnfinished: state [
 
 	(self matchOptions bitAnd: PCRE2 partialHard) ~= 0 ifTrue: [ self notePartial: state ]
+]
+
+{ #category : 'matching' }
+PCRE2DFAMatchEngine >> noteUnfinishedTurn: state [
+	"PCRE2 looks at the end of the subject only before the next turn."
 ]
 
 { #category : 'optimization' }

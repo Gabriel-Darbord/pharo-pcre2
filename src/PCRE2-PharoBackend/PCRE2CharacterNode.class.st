@@ -143,9 +143,9 @@ PCRE2CharacterNode >> predicate: aBlock [
 ]
 
 { #category : 'optimization' }
-PCRE2CharacterNode >> requiredNode [
+PCRE2CharacterNode >> requiredNodeSuchThat: aBlock [
 
-	^ self
+	^ (aBlock value: self) ifTrue: [ self ]
 ]
 
 { #category : 'optimization' }

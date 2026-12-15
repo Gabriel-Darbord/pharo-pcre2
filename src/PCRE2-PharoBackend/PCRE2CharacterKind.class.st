@@ -16,7 +16,8 @@ Class {
 		'usesProperties',
 		'family',
 		'value',
-		'negated'
+		'negated',
+		'acceptedBytes'
 	],
 	#classVars : [
 		'Successors'
@@ -222,6 +223,17 @@ PCRE2CharacterKind class >> type: aSymbol predicate: aPredicate [
 ]
 
 { #category : 'private' }
+PCRE2CharacterKind >> acceptedBytes [
+	"The characters under 256 this item can match, one bit each. It is worked out once, since the same items are compared all through a match."
+
+	^ acceptedBytes ifNil: [
+			  acceptedBytes := (0 to: 255) inject: 0 into: [ :bits :code |
+					                   (self refuses: code)
+						                   ifTrue: [ bits ]
+						                   ifFalse: [ bits + (1 bitShift: code) ] ] ]
+]
+
+{ #category : 'private' }
 PCRE2CharacterKind >> categories [
 	"The general categories holding a character this property takes."
 
@@ -265,7 +277,7 @@ PCRE2CharacterKind >> hasBytesDisjointFrom: follower [
 		 self.
 		 follower } allSatisfy: [ :each |
 			 each usesProperties not and: [ #( class digit notDigit space notSpace word notWord ) includes: each type ] ]) ifFalse: [ ^ false ].
-	^ (0 to: 255) allSatisfy: [ :code | (self refuses: code) or: [ follower refuses: code ] ]
+	^ (self acceptedBytes bitAnd: follower acceptedBytes) = 0
 ]
 
 { #category : 'testing' }

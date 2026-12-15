@@ -144,11 +144,11 @@ PCRE2SequenceNode >> possessionIn: analysis [
 ]
 
 { #category : 'optimization' }
-PCRE2SequenceNode >> requiredNode [
+PCRE2SequenceNode >> requiredNodeSuchThat: aBlock [
 
 	| required |
 	children do: [ :child |
-			child requiredNode ifNotNil: [ :node | required := node ].
+			(child requiredNodeSuchThat: aBlock) ifNotNil: [ :node | required := node ].
 			child canAccept ifTrue: [ ^ required ] ].
 	^ required
 ]

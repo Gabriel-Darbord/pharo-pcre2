@@ -203,6 +203,13 @@ PCRE2PatternNode >> possessionIn: analysis [
 ]
 
 { #category : 'optimization' }
+PCRE2PatternNode >> possessionKey [
+	"What PCRE2PossessionAnalysis tells this item apart by."
+
+	^ self
+]
+
+{ #category : 'optimization' }
 PCRE2PatternNode >> possessionOfPossessiveIn: analysis [
 
 	^ self possessionIn: analysis
@@ -212,14 +219,17 @@ PCRE2PatternNode >> possessionOfPossessiveIn: analysis [
 PCRE2PatternNode >> repeatMinimum: minimum maximum: maximum greedy: greedy [
 
 	^ PCRE2RepeatNode new
-		  child: self asRepeated;
+		  child: ((minimum = 1 and: [ maximum = 1 ])
+				   ifTrue: [ self ]
+				   ifFalse: [ self asRepeated ]);
 		  minimum: minimum;
 		  maximum: maximum;
 		  greedy: greedy
 ]
 
 { #category : 'optimization' }
-PCRE2PatternNode >> requiredNode [
+PCRE2PatternNode >> requiredNodeSuchThat: aBlock [
+	"The last character every match has, among those the block accepts, or nil."
 
 	^ nil
 ]

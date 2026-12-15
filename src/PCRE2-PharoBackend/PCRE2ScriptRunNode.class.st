@@ -58,7 +58,7 @@ PCRE2ScriptRunNode >> minimumLength [
 ]
 
 { #category : 'optimization' }
-PCRE2ScriptRunNode >> requiredNode [
+PCRE2ScriptRunNode >> requiredNodeSuchThat: aBlock [
 
-	^ child requiredNode
+	^ child requiredNodeSuchThat: aBlock
 ]

@@ -46,6 +46,12 @@ PCRE2LookaroundEndNode >> position: offset assertions: assertions alternations: 
 	previousAlternations := alternatives
 ]
 
+{ #category : 'optimization' }
+PCRE2LookaroundEndNode >> possessionKey [
+
+	^ self class
+]
+
 { #category : 'diagnostics' }
 PCRE2LookaroundEndNode >> runtimeStorageSize [
 

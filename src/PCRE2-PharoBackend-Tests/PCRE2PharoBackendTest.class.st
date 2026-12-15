@@ -252,6 +252,19 @@ PCRE2PharoBackendTest >> testCalloutMetadataCallbacksAndBacktracking [
 ]
 
 { #category : 'tests' }
+PCRE2PharoBackendTest >> testCalloutsOfNestedRepetitionsAreKeptOnce [
+	"Four million sites, which are enumerated one at a time. The C library refuses a pattern this large."
+
+	| matcher |
+	matcher := PCRE2Compiler new
+		           backend: PCRE2CompilerPharoBackend;
+		           compile: '(?:(?:(?:(?C1)a){100}){200}){200}'.
+	self assert: (matcher backend instVarNamed: #calloutSites) size equals: 1.
+	matcher calloutSitesDo: [ :site | ^ self assert: site number equals: 1 ].
+	self fail
+]
+
+{ #category : 'tests' }
 PCRE2PharoBackendTest >> testCapturedResultsRemainIndependent [
 
 	| matcher first second |

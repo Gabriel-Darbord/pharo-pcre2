@@ -198,9 +198,9 @@ PCRE2RepeatNode >> possessionOfPossessiveIn: analysis [
 ]
 
 { #category : 'optimization' }
-PCRE2RepeatNode >> requiredNode [
+PCRE2RepeatNode >> requiredNodeSuchThat: aBlock [
 
-	^ minimum > 0 ifTrue: [ child requiredNode ]
+	^ minimum > 0 ifTrue: [ child requiredNodeSuchThat: aBlock ]
 ]
 
 { #category : 'testing' }

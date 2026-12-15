@@ -27,7 +27,9 @@ Class {
 		'generatedOffsets',
 		'possession',
 		'allowsLookaroundResets',
-		'namesLineEnd'
+		'namesLineEnd',
+		'requiredLiteral',
+		'startsWithLiteral'
 	],
 	#category : 'PCRE2-PharoBackend',
 	#package : 'PCRE2-PharoBackend'
@@ -59,7 +61,7 @@ PCRE2MatcherPharoBackend >> autoRelease [
 { #category : 'callouts' }
 PCRE2MatcherPharoBackend >> calloutSitesDo: block [
 
-	calloutSites do: block
+	self sites: calloutSites do: block
 ]
 
 { #category : 'generated matching' }
@@ -85,6 +87,15 @@ PCRE2MatcherPharoBackend >> canStartAt: offset in: text [
 	code := text codePointAtOffset: offset.
 	code > 255 ifTrue: [ ^ startCharacters value: (PCRE2CodeUnit fromInteger: code) ].
 	^ (startCharacterTable at: code + 1) = 1
+]
+
+{ #category : 'matching' }
+PCRE2MatcherPharoBackend >> canStartAt: offset in: text options: matchOptions [
+	"While matching partially, the end of the subject is always tried, as a match could begin there."
+
+	^ (self canStartAt: offset in: text) or: [
+			  offset = text size and: [
+					  ((matchOptions bitOr: compileOptions) bitAnd: PCRE2 anchored) = 0 and: [ (matchOptions bitAnd: PCRE2 partialSoft | PCRE2 partialHard) ~= 0 ] ] ]
 ]
 
 { #category : 'matching' }
@@ -161,12 +172,12 @@ PCRE2MatcherPharoBackend >> ffiLibraryName [
 
 { #category : 'matching' }
 PCRE2MatcherPharoBackend >> filtersStartsAnchored: anchored options: matchOptions [
-	"Whether to look for the characters a match can start with. PCRE2 looks for those or for a line start, never both, and not for the characters while matching partially."
+	"Whether to look for the characters a match can start with. PCRE2 looks for those or for a line start, never both. While matching partially it only looks for a first character written as itself."
 
 	^ startCharacters isNotNil and: [
 			  (startLine and: [ anchored not ]) not and: [
 					  (compileOptions bitAnd: PCRE2 noStartOptimize) = 0 and: [
-						  anchored or: [ (matchOptions bitAnd: PCRE2 partialSoft | PCRE2 partialHard) = 0 ] ] ] ]
+						  anchored or: [ startsWithLiteral or: [ (matchOptions bitAnd: PCRE2 partialSoft | PCRE2 partialHard) = 0 ] ] ] ] ]
 ]
 
 { #category : 'finalization' }
@@ -274,14 +285,37 @@ PCRE2MatcherPharoBackend >> isNull [
 	^ false
 ]
 
+{ #category : 'private' }
+PCRE2MatcherPharoBackend >> lacks: aCharacterNode in: text options: matchOptions [
+
+	^ aCharacterNode isNotNil and: [
+			  (compileOptions bitAnd: PCRE2 noStartOptimize) = 0 and: [
+					  (matchOptions bitAnd: PCRE2 partialSoft | PCRE2 partialHard) = 0 and: [
+						  (text anyCodeSatisfy: [ :code | aCharacterNode acceptsCode: code ]) not ] ] ]
+]
+
 { #category : 'matching' }
 PCRE2MatcherPharoBackend >> lacksRequiredCharacterIn: text options: matchOptions [
 	"Whether the subject is without a character every match has, which PCRE2 does not ask while matching partially."
 
-	^ requiredCharacter isNotNil and: [
-			  (compileOptions bitAnd: PCRE2 noStartOptimize) = 0 and: [
-					  (matchOptions bitAnd: PCRE2 partialSoft | PCRE2 partialHard) = 0 and: [
-						  (text anyCodeSatisfy: [ :code | requiredCharacter acceptsCode: code ]) not ] ] ]
+	^ self lacks: requiredCharacter in: text options: matchOptions
+]
+
+{ #category : 'matching' }
+PCRE2MatcherPharoBackend >> lacksRequiredLiteralIn: text options: matchOptions [
+	"The same for a character written as itself, the only kind PCRE2 looks for. Stopping early for another kind would hide callouts, and the errors of DFA matching."
+
+	^ self lacks: requiredLiteral in: text options: matchOptions
+]
+
+{ #category : 'matching' }
+PCRE2MatcherPharoBackend >> leastLengthToStart: matchOptions [
+	"The characters that must be left for PCRE2 to try a start. That only shows in the callouts, so only a match that has them asks."
+
+	^ (matcher context backend calloutBlock isNil or: [
+			   (compileOptions bitAnd: PCRE2 noStartOptimize) ~= 0 or: [ (matchOptions bitAnd: PCRE2 partialSoft | PCRE2 partialHard) ~= 0 ] ])
+		  ifTrue: [ 0 ]
+		  ifFalse: [ root minimumLength ]
 ]
 
 { #category : 'generated matching' }
@@ -383,8 +417,10 @@ PCRE2MatcherPharoBackend >> matchFragmentsIn: text from: start mapping: mapping 
 PCRE2MatcherPharoBackend >> matchIn: text from: begin matchStart: origin mapping: mapping options: matchOptions matchData: matchData [
 	"Search text, possibly one fragment of a larger subject, for a match beginning at or after begin. \G and PCRE2_NOT_EMPTY_AT_START refer to origin, the offset the caller asked to match from."
 
-	| engine state result anchored lastIndex converted rc candidate filtering jumpsToLineStarts generated |
-	(self lacksRequiredCharacterIn: text options: matchOptions) ifTrue: [ ^ PCRE2 errorNoMatch ].
+	| engine state result anchored lastIndex converted rc candidate filtering jumpsToLineStarts generated lastStart |
+	(matcher context backend calloutBlock
+		 ifNil: [ self lacksRequiredCharacterIn: text options: matchOptions ]
+		 ifNotNil: [ self lacksRequiredLiteralIn: text options: matchOptions ]) ifTrue: [ ^ PCRE2 errorNoMatch ].
 	anchored := ((matchOptions bitOr: compileOptions) bitAnd: PCRE2 anchored) ~= 0.
 	lastIndex := anchored
 		             ifTrue: [ begin ]
@@ -417,8 +453,9 @@ PCRE2MatcherPharoBackend >> matchIn: text from: begin matchStart: origin mapping
 	candidate := jumpsToLineStarts
 		             ifTrue: [ self lineStartFrom: begin in: text matchStart: origin ]
 		             ifFalse: [ begin ].
-	[ candidate <= lastIndex ] whileTrue: [
-			(filtering not or: [ self canStartAt: candidate in: text ]) ifTrue: [
+	lastStart := lastIndex min: text size - (self leastLengthToStart: matchOptions).
+	[ candidate <= lastStart ] whileTrue: [
+			(filtering not or: [ self canStartAt: candidate in: text options: matchOptions ]) ifTrue: [
 					state := PCRE2MatchState new
 						         position: candidate;
 						         captures: (Array new: captureCount + 1 * 2 withAll: PCRE2 unsetOffset).
@@ -545,10 +582,11 @@ PCRE2MatcherPharoBackend >> root: aNode parser: parser [
 	names := parser names.
 	groups := parser groups.
 	startLine := parser startLine.
-	requiredCharacter := root requiredNode.
-	startCharacters := root minimumLength = 0
-		                   ifTrue: [ nil ]
-		                   ifFalse: [ root firstLiteralPredicate ifNil: [ root startPredicate ] ].
+	requiredCharacter := root requiredNodeSuchThat: [ :node | true ].
+	requiredLiteral := root requiredNodeSuchThat: [ :node | node characterKind isLiteral ].
+	startCharacters := root minimumLength = 0 ifFalse: [ root firstLiteralPredicate ].
+	startsWithLiteral := startCharacters isNotNil.
+	(startsWithLiteral or: [ root minimumLength = 0 ]) ifFalse: [ startCharacters := root startPredicate ].
 	startCharacterTable := startCharacters ifNotNil: [ PCRE2CharacterNode tableFor: startCharacters ].
 	generatedMethod := #pending
 ]
@@ -587,6 +625,16 @@ PCRE2MatcherPharoBackend >> runGeneratedIn: text from: begin to: last mapping: m
 PCRE2MatcherPharoBackend >> serialize [
 
 	PCRE2UnsupportedFeature signal: 'C bytecode serialization is specific to the FFI backend'
+]
+
+{ #category : 'callouts' }
+PCRE2MatcherPharoBackend >> sites: sites do: block [
+	"PCRE2 compiles a repeated group as several copies, and enumerates the callouts of each. They are kept once, with the number of copies, as there can be very many."
+
+	sites do: [ :each |
+			each isArray
+				ifTrue: [ each first timesRepeat: [ self sites: each second do: block ] ]
+				ifFalse: [ block value: each ] ]
 ]
 
 { #category : 'matching' }

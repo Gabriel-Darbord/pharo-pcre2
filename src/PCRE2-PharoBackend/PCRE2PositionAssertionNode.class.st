@@ -36,3 +36,11 @@ PCRE2PositionAssertionNode >> possessionIn: analysis [
 
 	^ fixedLength = true ifFalse: [ false ]
 ]
+
+{ #category : 'optimization' }
+PCRE2PositionAssertionNode >> possessionKey [
+
+	^ {
+		  self class.
+		  fixedLength }
+]

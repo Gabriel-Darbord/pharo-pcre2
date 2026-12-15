@@ -162,7 +162,7 @@ PCRE2MatchEngine >> calloutBlock: block mapping: mapping [
 { #category : 'optimization' }
 PCRE2MatchEngine >> canPossess: repeat state: state [
 
-	^ possession isNotNil and: [ possession copy canPossess: repeat before: state tasks within: enclosingTasks ]
+	^ possession isNotNil and: [ possession canPossess: repeat before: state tasks within: enclosingTasks ]
 ]
 
 { #category : 'matching' }
@@ -462,6 +462,13 @@ PCRE2MatchEngine >> noteUnfinished: state [
 	self notePartial: state
 ]
 
+{ #category : 'matching' }
+PCRE2MatchEngine >> noteUnfinishedTurn: state [
+	"The same for one turn of a repetition."
+
+	self notePartial: state
+]
+
 { #category : 'accessing' }
 PCRE2MatchEngine >> partialState [
 
@@ -504,7 +511,7 @@ PCRE2MatchEngine >> possessTurnsOf: node state: aState [
 PCRE2MatchEngine >> possession: aPossessionAnalysis [
 	"The analysis that says which repetitions PCRE2 makes possessive, or nil when the pattern asks for none."
 
-	possession := aPossessionAnalysis
+	possession := aPossessionAnalysis ifNotNil: [ :analysis | analysis forOneSearch ]
 ]
 
 { #category : 'private' }

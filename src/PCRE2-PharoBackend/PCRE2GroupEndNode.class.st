@@ -43,3 +43,11 @@ PCRE2GroupEndNode >> possessionIn: analysis [
 		  ifTrue: [ analysis atAtomicEnd ]
 		  ifFalse: [ analysis atGroupEnd ]
 ]
+
+{ #category : 'optimization' }
+PCRE2GroupEndNode >> possessionKey [
+
+	^ {
+		  self class.
+		  atomic = true }
+]

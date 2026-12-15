@@ -134,7 +134,7 @@ PCRE2PatternParser >> asciiInlineOption [
 PCRE2PatternParser >> assertion: kind [
 	"Its predicate is chosen here, once, so matching never asks which kind it is."
 
-	(#( wordBoundary notWordBoundary ) includes: kind) ifTrue: [ requiresPreviousCharacter := true ].
+	(#( wordBoundary notWordBoundary beginSubject ) includes: kind) ifTrue: [ requiresPreviousCharacter := true ].
 	^ PCRE2AssertionNode new
 		  kind: kind;
 		  multiline: (options bitAnd: PCRE2 multiline) ~= 0;
@@ -335,11 +335,11 @@ PCRE2PatternParser >> byteTestFor: kind [
 	^ nil
 ]
 
-{ #category : 'callouts' }
+{ #category : 'accessing' }
 PCRE2PatternParser >> calloutSites [
-	"PCRE2 compiles a repeated group as several copies, and enumerates the callouts of each."
+	"The callouts in the order of the pattern. Those of a repeated group stand together in an array, after the number of its copies."
 
-	^ Array streamContents: [ :stream | self writeSites: calloutSites on: stream ]
+	^ calloutSites
 ]
 
 { #category : 'callouts' }
@@ -2830,13 +2830,4 @@ PCRE2PatternParser >> wordBoundaryPredicateFor: kind [
 		  before := previous >= 0 and: [ word value: (engine subject at: previous + 1) ].
 		  after := index < size and: [ word value: (engine subject at: index + 1) ].
 		  before ~= after = wanted ]
-]
-
-{ #category : 'callouts' }
-PCRE2PatternParser >> writeSites: sites on: stream [
-
-	sites do: [ :each |
-			each isArray
-				ifTrue: [ each first timesRepeat: [ self writeSites: each second on: stream ] ]
-				ifFalse: [ stream nextPut: each ] ]
 ]

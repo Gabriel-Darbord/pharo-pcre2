@@ -110,9 +110,9 @@ PCRE2CaptureNode >> possessionIn: analysis [
 ]
 
 { #category : 'optimization' }
-PCRE2CaptureNode >> requiredNode [
+PCRE2CaptureNode >> requiredNodeSuchThat: aBlock [
 
-	^ child requiredNode
+	^ child requiredNodeSuchThat: aBlock
 ]
 
 { #category : 'optimization' }

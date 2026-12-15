@@ -286,6 +286,19 @@ PCRE2BackendParityTest >> testCalloutFlagsMarkEveryStartAndBacktrack [
 ]
 
 { #category : 'tests' }
+PCRE2BackendParityTest >> testCalloutInANestedDFAMatchReportsItsStart [
+
+	| matcher starts |
+	matcher := self compile: 'x(?=(?C1)a)'.
+	starts := OrderedCollection new.
+	matcher context calloutBlock: [ :event |
+			starts add: event startMatch.
+			0 ].
+	matcher dfaMatchBytes: 'xa' asByteArray from: 1 to: 2 workspaceSize: 1000 ovectorSize: 10.
+	self assert: starts asArray equals: #( 1 )
+]
+
+{ #category : 'tests' }
 PCRE2BackendParityTest >> testCalloutInsideAGroupEndsTheWholeMatch [
 	"A callout in a lookaround or an atomic group ends the match it is in, not that group alone."
 
@@ -325,6 +338,13 @@ PCRE2BackendParityTest >> testCalloutStartMatchFollowsAResetMatchStart [
 	self assert: starts asArray equals: {
 			(1 -> 2).
 			(2 -> 2) }
+]
+
+{ #category : 'tests' }
+PCRE2BackendParityTest >> testCalloutsFireAlthoughACharacterClassCannotMatch [
+	"PCRE2 only looks ahead for a character written as itself, and only tries a start with enough characters after it."
+
+	self assert: (self eventsOf: '[ab]\d' options: PCRE2 autoCallout in: 'ab') equals: #( #( 255 4 0 0 1 ) #( 255 2 0 1 0 ) )
 ]
 
 { #category : 'tests' }
@@ -410,6 +430,17 @@ PCRE2BackendParityTest >> testDFARefusesALookbehindOfVariableLength [
 ]
 
 { #category : 'tests' }
+PCRE2BackendParityTest >> testDFARefusesAnItemWhateverTheSubjectLacks [
+	"The subjects have no digit. Finding that first must not turn the error into a failed match."
+
+	#( '(a)\1\d' '(*sr:a)\d' 'a\Kb' ) do: [ :pattern |
+			self
+				should: [ self dfaResultOf: pattern in: 'aab' asByteArray options: 0 ]
+				raise: PCRE2MatchError
+				withExceptionDo: [ :error | self assert: error messageText equals: (PCRE2 translateErrorCode: -42) ] ]
+]
+
+{ #category : 'tests' }
 PCRE2BackendParityTest >> testDFARepetitionGivesNothingBackToAnAssertion [
 	"PCRE2 makes a repetition possessive before an assertion too, except where the assertion can look at what it repeats."
 
@@ -459,6 +490,13 @@ PCRE2BackendParityTest >> testDFAWorkspaceReuseInvalidatesOffsetsAndResumesRepet
 				 size: 100)
 		equals: 1.
 	self assert: (data offsets first: 2) equals: #( 0 3 )
+]
+
+{ #category : 'tests' }
+PCRE2BackendParityTest >> testHardPartialMatchWaitsForTheLineFeedAfterOneLineEnd [
+
+	#( 'a\R' 'a\R{1}' 'a\R{1,1}' 'a\R{1}+' 'a\R{1}?' ) do: [ :pattern |
+			self assert: (self dfaResultOf: pattern in: #[ 97 13 ] options: PCRE2 partialHard) equals: #( -2 0 2 ) ]
 ]
 
 { #category : 'tests' }
@@ -599,6 +637,14 @@ PCRE2BackendParityTest >> testPartialMatchCannotBeAnchoredAtTheEnd [
 ]
 
 { #category : 'tests' }
+PCRE2BackendParityTest >> testPartialMatchThatConsumesNothing [
+
+	self assert: (self dfaResultOf: '(?1)(a|b)' in: #[  ] options: PCRE2 partialSoft) equals: { PCRE2 errorNoMatch }.
+	self assert: (self dfaResultOf: 'b\Aa' in: 'x' asByteArray options: PCRE2 partialSoft) equals: #( -2 1 1 ).
+	self assert: (self dfaResultOf: '\Za' in: #[ 13 10 ] options: PCRE2 partialHard) equals: #( -2 2 2 )
+]
+
+{ #category : 'tests' }
 PCRE2BackendParityTest >> testPartialMatchingReportsAssertionsThatWantedMoreSubject [
 	"A word boundary, and an assertion that held only because the subject ends where it does, are reasons PCRE2 answers a partial match rather than a match."
 
@@ -643,6 +689,21 @@ PCRE2BackendParityTest >> testPatternsThatCanOnlyMatchInOnePlaceAreAnchored [
 ]
 
 { #category : 'tests' }
+PCRE2BackendParityTest >> testPossessionIsDecidedQuicklyBeforeGroupsThatMayBeLeftOut [
+	"Each such group doubles the ways on from a repetition. PCRE2 stops asking after a while, and leaves the repetition as it is."
+
+	| data |
+	data := (self compile: 'a+(?:(?:b?){0,9}){0,9}')
+		        dfaMatchBytes: 'aaa' asByteArray
+		        from: 1
+		        to: 3
+		        workspaceSize: 20000
+		        ovectorSize: 10.
+	self assert: data resultCode equals: 3.
+	self assert: (data offsets first: 6) asArray equals: #( 0 3 0 2 0 1 )
+]
+
+{ #category : 'tests' }
 PCRE2BackendParityTest >> testRemovedUTF8LeadBytesAreNamedFirst [
 	"RFC 3629 removed the characters of five and six bytes, so their lead bytes are wrong whatever follows."
 
@@ -656,6 +717,13 @@ PCRE2BackendParityTest >> testRemovedUTF8LeadBytesAreNamedFirst [
 				should: [ (self compile: 'x') matchBytes: case key from: 1 to: case key size ]
 				raise: PCRE2MatchError
 				withExceptionDo: [ :error | self assert: error messageText equals: (PCRE2 translateErrorCode: case value) ] ]
+]
+
+{ #category : 'tests' }
+PCRE2BackendParityTest >> testRepeatedGraphemeAtTheEndIsAWholeDFAMatch [
+
+	self assert: (self dfaResultOf: '\X?' in: 'c' asByteArray options: PCRE2 partialHard) equals: #( 1 0 1 ).
+	self assert: (self dfaResultOf: '\X' in: 'c' asByteArray options: PCRE2 partialHard) equals: #( -2 0 1 )
 ]
 
 { #category : 'tests' }

@@ -30,6 +30,12 @@ PCRE2AlternativeEndNode >> possessionIn: analysis [
 	^ analysis atGroupEnd
 ]
 
+{ #category : 'optimization' }
+PCRE2AlternativeEndNode >> possessionKey [
+
+	^ self class
+]
+
 { #category : 'accessing' }
 PCRE2AlternativeEndNode >> previous: frames [
 

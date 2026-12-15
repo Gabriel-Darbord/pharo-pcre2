@@ -25,6 +25,12 @@ PCRE2ScriptRunEndNode >> possessionIn: analysis [
 	^ analysis atScriptRunEnd
 ]
 
+{ #category : 'optimization' }
+PCRE2ScriptRunEndNode >> possessionKey [
+
+	^ self class
+]
+
 { #category : 'accessing' }
 PCRE2ScriptRunEndNode >> start: position [
 

@@ -70,6 +70,15 @@ PCRE2RepeatFrame >> possessionIn: analysis [
 	^ analysis readRepeat: repeat after: count
 ]
 
+{ #category : 'optimization' }
+PCRE2RepeatFrame >> possessionKey [
+	"The turns of a group repeated without limit are all alike once it has run as often as it must."
+
+	^ {
+		  repeat.
+		  (repeat maximum ifNil: [ count min: (repeat minimum max: 1) ] ifNotNil: [ count ]) }
+]
+
 { #category : 'accessing' }
 PCRE2RepeatFrame >> previousCaptures: captures [
 

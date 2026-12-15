@@ -27,7 +27,7 @@ PCRE2MatcherPharoBackend >> dfaMatch: bytes from: start to: length matchData: da
 	self matchesInvalidUTF ifTrue: [ ^ PCRE2 errorDFAInvalidUTF ].
 	((options bitAnd: PCRE2 noUTFCheck) = 0 and: [ (text isBoundary: start) not ]) ifTrue: [
 		PCRE2MatchError signal: (PCRE2 translateErrorCode: -36) ].
-	(continuation isNil and: [ self lacksRequiredCharacterIn: text options: options ]) ifTrue: [ ^ PCRE2 errorNoMatch ].
+	(continuation isNil and: [ self lacksRequiredLiteralIn: text options: options ]) ifTrue: [ ^ PCRE2 errorNoMatch ].
 	engine := PCRE2DFAMatchEngine new
 		          subject: text
 		          root: root
@@ -55,7 +55,7 @@ PCRE2MatcherPharoBackend >> dfaMatch: bytes from: start to: length matchData: da
 		             ifTrue: [ self lineStartFrom: initial in: text matchStart: initial ]
 		             ifFalse: [ initial ].
 	[ candidate <= lastIndex ] whileTrue: [
-			((filtering not or: [ self canStartAt: candidate in: text ]) and: [
+			((filtering not or: [ self canStartAt: candidate in: text options: options ]) and: [
 				 continuation isNotNil or: [
 						 (compileOptions bitAnd: PCRE2 noStartOptimize) ~= 0 or: [
 							 (options bitAnd: PCRE2 partialSoft | PCRE2 partialHard) ~= 0 or: [ text size - candidate >= minimum ] ] ] ]) ifTrue: [

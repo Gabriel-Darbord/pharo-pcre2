@@ -13,7 +13,10 @@ Class {
 		'enclosing',
 		'enteredGroup',
 		'callsSubroutines',
-		'callsWholePattern'
+		'callsWholePattern',
+		'questions',
+		'steps',
+		'longVerdicts'
 	],
 	#category : 'PCRE2-PharoBackend',
 	#package : 'PCRE2-PharoBackend'
@@ -21,9 +24,21 @@ Class {
 
 { #category : 'private' }
 PCRE2PossessionAnalysis >> allowsWith: aTaskList [
-	"Whether the repetition could be made possessive if only this followed it."
+	"Whether the repetition could be made possessive if only this followed it. Every group that may be left out doubles these questions, so this gives up after a thousand of them, as PCRE2 does."
 
-	^ self copy decideWith: aTaskList
+	| savedTasks savedEnclosing savedEntered verdict |
+	questions := questions + 1.
+	questions > 1000 ifTrue: [ ^ false ].
+	savedTasks := tasks.
+	savedEnclosing := enclosing.
+	savedEntered := enteredGroup.
+	tasks := aTaskList.
+	enteredGroup := false.
+	verdict := self decide.
+	tasks := savedTasks.
+	enclosing := savedEnclosing.
+	enteredGroup := savedEntered.
+	^ verdict
 ]
 
 { #category : 'walking' }
@@ -78,6 +93,7 @@ PCRE2PossessionAnalysis >> callsSubroutines: aBoolean wholePattern: wholeBoolean
 PCRE2PossessionAnalysis >> canPossess: aRepeatNode before: aTaskList within: enclosingTaskLists [
 	"Whether nothing after this repetition can match what it would give back."
 
+	| key verdicts verdict |
 	aRepeatNode isPossessive ifTrue: [ ^ false ].
 	aRepeatNode minimum = aRepeatNode maximum ifTrue: [ ^ false ].
 	kind := aRepeatNode child characterKind ifNil: [ ^ false ].
@@ -85,7 +101,19 @@ PCRE2PossessionAnalysis >> canPossess: aRepeatNode before: aTaskList within: enc
 	tasks := aTaskList.
 	enclosing := enclosingTaskLists.
 	enteredGroup := false.
-	^ self decide
+	verdicts := longVerdicts at: aRepeatNode ifAbsent: [ nil ].
+	verdicts ifNotNil: [
+			key := self contextKey.
+			verdicts at: key ifPresent: [ :known | ^ known ] ].
+	questions := 0.
+	steps := 0.
+	verdict := self decide.
+	verdicts
+		ifNil: [ steps > 50 ifTrue: [ longVerdicts at: aRepeatNode put: Dictionary new ] ]
+		ifNotNil: [
+				verdicts size < 1000 ifFalse: [ verdicts removeAll ].
+				verdicts at: key put: verdict ].
+	^ verdict
 ]
 
 { #category : 'walking' }
@@ -97,26 +125,38 @@ PCRE2PossessionAnalysis >> compareWith: aKind optional: aBoolean [
 ]
 
 { #category : 'private' }
+PCRE2PossessionAnalysis >> contextKey [
+	"What the answer depends on: the items that follow, here and around each nested match."
+
+	| keys list around |
+	keys := OrderedCollection new.
+	list := tasks.
+	around := enclosing.
+	[
+		[ list isNotNil ] whileTrue: [
+				keys add: list first possessionKey.
+				list := list second ].
+		keys add: nil.
+		around isNotNil ] whileTrue: [
+			list := around first.
+			around := around second ].
+	^ keys asArray
+]
+
+{ #category : 'private' }
 PCRE2PossessionAnalysis >> decide [
 
 	| node verdict |
 	[
+		steps := steps + 1.
 		verdict := tasks
 			           ifNil: [ self atEnd ]
 			           ifNotNil: [
 					           node := tasks first.
 					           tasks := tasks second.
 					           node possessionIn: self ].
-		verdict isNil ] whileTrue.
-	^ verdict
-]
-
-{ #category : 'private' }
-PCRE2PossessionAnalysis >> decideWith: aTaskList [
-
-	tasks := aTaskList.
-	enteredGroup := false.
-	^ self decide
+		verdict isNil and: [ steps < 100000 ] ] whileTrue.
+	^ verdict == true
 ]
 
 { #category : 'walking' }
@@ -136,6 +176,13 @@ PCRE2PossessionAnalysis >> enter: branches end: anEndNode [
 		         branches last.
 		         rest }.
 	^ nil
+]
+
+{ #category : 'accessing' }
+PCRE2PossessionAnalysis >> forOneSearch [
+	"An analysis that keeps the answers that took long to find, for the search that asks it."
+
+	^ self copy startSearch
 ]
 
 { #category : 'private' }
@@ -179,4 +226,10 @@ PCRE2PossessionAnalysis >> readRepeat: aRepeatNode after: count [
 			  (PCRE2RepeatFrame new
 				   repeat: aRepeatNode;
 				   count: next) }
+]
+
+{ #category : 'initialization' }
+PCRE2PossessionAnalysis >> startSearch [
+
+	longVerdicts := IdentityDictionary new
 ]

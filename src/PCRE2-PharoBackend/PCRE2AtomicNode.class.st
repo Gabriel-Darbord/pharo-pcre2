@@ -124,9 +124,9 @@ PCRE2AtomicNode >> possessive: aBoolean [
 ]
 
 { #category : 'optimization' }
-PCRE2AtomicNode >> requiredNode [
+PCRE2AtomicNode >> requiredNodeSuchThat: aBlock [
 
-	^ child requiredNode
+	^ child requiredNodeSuchThat: aBlock
 ]
 
 { #category : 'optimization' }

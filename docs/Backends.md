@@ -65,6 +65,7 @@ A pattern that is not anchored, has no single code unit to begin with, and every
 These differences from the C library are known:
 
 - The code unit a match must contain is looked for once over the whole subject, rather than again from each candidate start. Some start positions PCRE2 abandons are still attempted. The answer is the same, but a callout inside such a pattern fires more often.
+- PCRE2 tries every start of a pattern that begins with a Unicode property. The Pharo backend skips those the property refuses, so a callout fires less often there.
 - A conditional group is read for an anchor but not for a line start, which only costs attempts that fail.
 - With `PCRE2_ALT_EXTENDED_CLASS`, a repeated class that accepts every character does not anchor the pattern, and `[^\n]` counts as naming a line end.
 
@@ -72,13 +73,17 @@ The C library's own JIT attempts fewer start positions than its interpreter for 
 
 ## Automatic possessification
 
-PCRE2 makes a repetition possessive when what follows cannot match what is repeated. That changes no match found by backtracking, but it decides which callouts fire and which shorter matches DFA matching lists. The Pharo backend follows the same rules, and `PCRE2_NO_AUTO_POSSESS` turns them off.
+PCRE2 makes a repetition possessive when what follows cannot match what is repeated. That changes no match found by backtracking, but it decides which callouts fire and which shorter matches DFA matching lists. The Pharo backend follows the same rules, and `PCRE2_NO_AUTO_POSSESS` turns them off. Like PCRE2, it gives up on a repetition followed by too many groups that may be left out. PCRE2 counts those over the whole pattern, the Pharo backend for each repetition.
 
 It departs from them where they lose a valid match. In PCRE2 10.50, `\w+\p{Mn}`, `\w+\p{Pc}` and `\w+\x{300}` under `PCRE2_UCP`, `\R+\s`, `\R?.` before a lone CR, and a script extension before another that shares characters with it are made possessive although what follows can match what was repeated. The C library then finds nothing where the Pharo backend finds the match.
 
 ## DFA matching
 
-The states advance together, one subject position at a time, as in PCRE2, so the matches, the partial matches and the restarts are the same. Two differences are known. PCRE2 can list the same match twice, and the Pharo backend lists it once. After a partial match of a group that can match nothing, a restarted match can list one match more or less.
+The states advance together, one subject position at a time, as in PCRE2, and the matches, the partial matches and the restarts follow from that. These differences are known:
+
+- PCRE2 can list the same match twice. The Pharo backend lists it once.
+- After a partial match, a restarted match can differ when the pattern has a group that can match nothing, an atomic group or a repeated `\X`.
+- The callouts at one position can come in another order, and their number can differ around a repeated group or a subroutine call.
 
 ## Written matchers
 
