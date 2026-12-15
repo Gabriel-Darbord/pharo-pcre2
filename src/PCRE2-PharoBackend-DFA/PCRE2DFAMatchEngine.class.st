@@ -16,6 +16,15 @@ Class {
 	#package : 'PCRE2-PharoBackend-DFA'
 }
 
+{ #category : 'accessing' }
+PCRE2DFAMatchEngine >> acceptsEndOf: aState [
+	"When every match is wanted, PCRE2 asks of the longest alone that it end where the subject does, which allMatchesFrom: checks."
+
+	^ shortest = true
+		  ifTrue: [ super acceptsEndOf: aState ]
+		  ifFalse: [ self acceptsLengthOf: aState ]
+]
+
 { #category : 'as yet unclassified' }
 PCRE2DFAMatchEngine >> allMatches: initialState [
 
@@ -53,9 +62,14 @@ PCRE2DFAMatchEngine >> allMatchesFrom: initialStates [
 								node := state pop.
 								[ state := self executeNode: node state: state ] ensure: [ currentState := savedCurrent ].
 								state ifNotNil: [ queue add: state ].
+								abortedCode ifNotNil: [ ^ #(  ) ].
 								queue addAll: choices.
 								choices removeAll ] ] ].
-	^ results sorted: [ :left :right | left position > right position ]
+	results := results sorted: [ :left :right | left position > right position ].
+	"The end is asked of the longest match alone; the shorter ones come with it."
+	^ (results isNotEmpty and: [ (self matchOptions bitAnd: PCRE2 endAnchored) ~= 0 and: [ results first position ~= subject size ] ])
+		  ifTrue: [ #(  ) ]
+		  ifFalse: [ results ]
 ]
 
 { #category : 'optimization' }
@@ -118,13 +132,17 @@ PCRE2DFAMatchEngine >> executeNode: node state: state [
 
 { #category : 'matching' }
 PCRE2DFAMatchEngine >> matchNode: node state: state propagate: mode [
+	"An atomic or possessive group takes its longest match, whatever the options ask of the whole match."
 
-	| savedChoices savedShortest nested results savedRestart nestedRestart |
+	| savedChoices savedOptions savedShortest nested results savedRestart nestedRestart |
 	mode = #atomic ifFalse: [ mode = #possess ifFalse: [ ^ super matchNode: node state: state propagate: mode ] ].
 	savedChoices := choices.
+	savedOptions := matchOptions.
 	savedShortest := shortest.
 	savedRestart := restartStates.
 	restartStates := nil.
+	shortest := false.
+	matchOptions := self nestedOptions.
 	nested := state copy
 		          tasks: nil;
 		          alternations: nil;
@@ -133,6 +151,7 @@ PCRE2DFAMatchEngine >> matchNode: node state: state propagate: mode [
 		results := self allMatches: nested.
 		nestedRestart := restartStates ] ensure: [
 			choices := savedChoices.
+			matchOptions := savedOptions.
 			shortest := savedShortest.
 			restartStates := savedRestart ].
 	nestedRestart ifNotNil: [
@@ -145,10 +164,7 @@ PCRE2DFAMatchEngine >> matchNode: node state: state propagate: mode [
 				ifFalse: [
 						((nestedRestart anySatisfy: [ :continuation | continuation tasks isNotNil ]) and: [ currentState isNotNil ]) ifTrue: [
 							restartStates add: (currentState copy position: subject size) ] ] ].
-	results ifEmpty: [ ^ nil ].
-	^ (mode = #possess or: [ shortest ~= true ])
-		  ifTrue: [ results first ]
-		  ifFalse: [ results last ]
+	^ results ifNotEmpty: [ results first ] ifEmpty: [ nil ]
 ]
 
 { #category : 'matching' }

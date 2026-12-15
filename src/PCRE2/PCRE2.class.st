@@ -112,6 +112,16 @@ PCRE2 class >> calloutBacktrack [
 	^ 2
 ]
 
+{ #category : 'callouts' }
+PCRE2 class >> calloutResultFor: anObject [
+	"What the answer of a callout block makes of the match, by the rules of PCRE2 10.50: 0 continues it, a positive integer makes it backtrack, PCRE2_ERROR_NOMATCH ends it without a match, and PCRE2_ERROR_CALLOUT_MAX or lower ends it with that error. The other negative integers are reserved and end it with PCRE2_ERROR_CALLOUT; releases before 10.50 could take one for an internal code. Anything but an integer continues."
+
+	anObject isInteger ifFalse: [ ^ 0 ].
+	^ (anObject >= self errorNoMatch or: [ anObject <= self errorCalloutMax ])
+		  ifTrue: [ anObject ]
+		  ifFalse: [ self errorCallout ]
+]
+
 { #category : 'options' }
 PCRE2 class >> calloutStartMatch [
 	"Callout flag set for the first callout after a new match attempt starts."
@@ -327,10 +337,24 @@ PCRE2 class >> endAnchored [
 ]
 
 { #category : 'errors' }
+PCRE2 class >> errorBadOffsetLimitValue [
+	"The offset limit lies beyond the end of the subject. PCRE2 reports it since 10.50."
+
+	^ -77
+]
+
+{ #category : 'errors' }
 PCRE2 class >> errorCallout [
-	"Reserved for callout functions that intentionally abort matching. PCRE2 never generates this error itself."
+	"A callout aborted the match. A callout block can answer it, and PCRE2 answers it for the negative integers it reserves, those between PCRE2_ERROR_CALLOUT_MAX and PCRE2_ERROR_NOMATCH."
 
 	^ -37
+]
+
+{ #category : 'errors' }
+PCRE2 class >> errorCalloutMax [
+	"A callout block can end the match with an error of its own by answering this integer or a lower one."
+
+	^ -1000
 ]
 
 { #category : 'errors' }
@@ -338,6 +362,13 @@ PCRE2 class >> errorDFAInvalidUTF [
 	"DFA matching does not support patterns compiled with PCRE2_MATCH_INVALID_UTF."
 
 	^ -66
+]
+
+{ #category : 'errors' }
+PCRE2 class >> errorFreshMatchData [
+	"The match data has not been used by any match yet. PCRE2 reports it since 10.50."
+
+	^ -78
 ]
 
 { #category : 'errors' }
@@ -953,7 +984,7 @@ PCRE2 class >> optionSelectors [
 	        #noStartOptimize #noUTFCheck #ucp #ungreedy #useOffsetLimit #utf )
 	     #jit_compile #( #jitComplete #jitPartialHard #jitPartialSoft ) #match #( #anchored #copyMatchedSubject #disableRecurseloopCheck
 	        #endAnchored #noJIT #noUTFCheck #notBOL #notEOL #notEmpty #notEmptyAtStart #partialHard #partialSoft )
-	     #jit_match #( #copyMatchedSubject #noJIT #notBOL #notEOL #notEmpty #notEmptyAtStart #partialHard #partialSoft )
+	     #jit_match #( #noUTFCheck #notBOL #notEOL #notEmpty #notEmptyAtStart #partialHard #partialSoft )
 	     #dfa_match #( #anchored #copyMatchedSubject #dfaRestart #dfaShortest #endAnchored #noUTFCheck #notBOL #notEOL #notEmpty
 	        #notEmptyAtStart #partialHard #partialSoft )
 	     #substitute #( #copyMatchedSubject #disableRecurseloopCheck #noJIT #substituteExtended #substituteGlobal #substituteLiteral
@@ -1118,7 +1149,7 @@ PCRE2 class >> substituteUnsetEmpty [
 
 { #category : 'error handling' }
 PCRE2 class >> translateErrorCode: errorCode [
-	"One message a line, for codes 100 to 220 and then -3 to -76."
+	"One message a line, for codes 100 to 220 and then -3 to -78."
 
 	| index |
 	index := (errorCode between: 100 and: 220)
@@ -1127,7 +1158,7 @@ PCRE2 class >> translateErrorCode: errorCode [
 				         errorCode < -2
 					         ifTrue: [ 119 - errorCode ]
 					         ifFalse: [ 0 ] ].
-	^ (index between: 1 and: 195)
+	^ (index between: 1 and: 197)
 		  ifTrue: [
 				  'no error
 \ at end of pattern
@@ -1233,7 +1264,7 @@ branch too long in variable-length lookbehind assertion
 compiled pattern would be longer than the limit set by the application
 octal value given by \ddd is greater than \377 (forbidden by PCRE2_EXTRA_PYTHON_OCTAL)
 using callouts is disabled by the application
-PCRE2_EXTRA_TURKISH_CASING require Unicode (UTF or UCP) mode
+PCRE2_EXTRA_TURKISH_CASING requires Unicode (UTF or UCP) mode
 PCRE2_EXTRA_TURKISH_CASING requires UTF in 8-bit mode
 PCRE2_EXTRA_TURKISH_CASING and PCRE2_EXTRA_CASELESS_RESTRICT are not compatible
 extended character class nesting is too deep
@@ -1298,7 +1329,7 @@ match limit exceeded
 no more memory
 unknown substring
 non-unique substring name
-NULL argument passed with non-zero length
+NULL argument passed
 nested recursion at the same subject position
 matching depth limit exceeded
 requested value is not available
@@ -1316,14 +1347,16 @@ internal error: duplicate substitution match
 PCRE2_MATCH_INVALID_UTF is not supported for DFA matching
 internal error: invalid substring offset
 feature is not supported by the JIT compiler
-case transformation failed in replacement string
-replacement too large (longer than PCRE2_SIZE)
+error performing replacement case transformation
+replacement too large (string would be longer than SIZE_MAX)
 substitute pattern differs from prior match call
 substitute subject differs from prior match call
 substitute start offset differs from prior match call
 substitute options differ from prior match call
 disallowed use of \K in lookaround
-replacement $'' or $_ not supported with partial match' lines at: index ]
+replacement $'' or $_ not supported with partial match
+bad offset limit value
+match data object has not been used by any match function' lines at: index ]
 		  ifFalse: [ 'unknown error code: ' , errorCode asString ]
 ]
 

@@ -118,7 +118,7 @@ matcher findAll: input.
 matcher matchingRangesIn: input.
 ```
 
-ASCII strings can be reused directly as byte storage. Non-ASCII strings are encoded once, and the input keeps what it needs to translate byte offsets back to Pharo character indexes.
+ASCII strings can be reused directly as byte storage, so keep such a string unchanged while its prepared input is in use. Non-ASCII strings are encoded once, and the input keeps what it needs to translate byte offsets back to Pharo character indexes.
 
 ## Use UTF-16 or UTF-32 Matching
 

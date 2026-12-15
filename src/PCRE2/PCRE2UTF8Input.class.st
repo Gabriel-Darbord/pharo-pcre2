@@ -5,7 +5,8 @@ Class {
 	#name : 'PCRE2UTF8Input',
 	#superclass : 'PCRE2Input',
 	#instVars : [
-		'decoder'
+		'decoder',
+		'isKnownValidUTF'
 	],
 	#category : 'PCRE2',
 	#package : 'PCRE2'
@@ -37,9 +38,14 @@ PCRE2UTF8Input class >> fromBytes: aByteCollection [
 PCRE2UTF8Input class >> fromString: aString [
 
 	| encoder |
-	(self canUseDirectly: aString) ifTrue: [ ^ self bytes: aString decoder: nil ].
+	(self canUseDirectly: aString) ifTrue: [
+			^ (self bytes: aString decoder: nil)
+				  beKnownValidUTF;
+				  yourself ].
 	encoder := ZnUTF8Encoder default.
-	^ self bytes: (encoder encodeString: aString) decoder: encoder
+	^ (self bytes: (encoder encodeString: aString) decoder: encoder)
+		  beKnownValidUTF;
+		  yourself
 ]
 
 { #category : 'converting' }
@@ -47,6 +53,12 @@ PCRE2UTF8Input >> asPCRE2UTF8Input [
 	"Answer myself so matcher APIs can accept either Strings or prepared inputs."
 
 	^ self
+]
+
+{ #category : 'initialization' }
+PCRE2UTF8Input >> beKnownValidUTF [
+
+	isKnownValidUTF := true
 ]
 
 { #category : 'initialization' }
@@ -108,6 +120,13 @@ PCRE2UTF8Input >> decodeBytesFrom: start to: end [
 PCRE2UTF8Input >> decoder [
 
 	^ decoder
+]
+
+{ #category : 'testing' }
+PCRE2UTF8Input >> isKnownValidUTF [
+	"True when I was made from a string. Encoded bytes can come from anywhere."
+
+	^ isKnownValidUTF == true
 ]
 
 { #category : 'decoding' }

@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+This release follows PCRE2 10.50. The C binding keeps working with older 10.x libraries.
+
+### Added
+
+- **`PCRE2 class>>errorBadOffsetLimitValue`, `errorFreshMatchData` and `errorCalloutMax`**, and the messages of the errors PCRE2 10.50 adds or rewords.
+- **CI tests the project with PCRE2 10.50 built from source**, since Ubuntu packages an older one.
+
+### Changed
+
+- **The Pharo backend matches as PCRE2 10.50 does**, and `(?(VERSION>=10.50)...)` says so. Where 10.50 differs from 10.49:
+  - An offset limit beyond the end of the subject is an error. DFA matching now obeys the offset limit too.
+  - With `PCRE2_AUTO_CALLOUT`, a callout written at the end of a group or of the pattern is no longer followed by an automatic one.
+  - `startMatch` of a callout event follows `\K`.
+  - DFA matching applies `PCRE2_ENDANCHORED` to the longest match, and to the shortest when that is the one asked for.
+  - The first bytes of five-byte and six-byte characters in UTF-8 are named as the error, whatever follows them.
+  - After `\C` has stopped inside a character, a repetition gives back no more than it took.
+- **A callout block that answers a negative integer PCRE2 reserves ends the match with `PCRE2 errorCallout`**, on both backends and with every version of the C library. [API.md](docs/API.md) lists what each answer does.
+
+### Fixed
+
+- **The C binding calls `pcre2_jit_match()` only for matches it can run.** That function checks none of its arguments, and from 10.50 a match that `pcre2_match()` would refuse is undefined there. Bytes given by the caller, an offset limit, or an option such as `PCRE2_COPY_MATCHED_SUBJECT` now go through `pcre2_match()`, which checks them and then runs the same JIT code. So invalid UTF in raw bytes is an error with JIT too, and so is a loop over raw bytes that reaches the middle of a character after an empty match.
+- **With the C binding, `findAll:`, `split:` and the other loops over matches have PCRE2 check the subject for valid UTF once**, rather than once per match.
+- **A pattern that starts with `(*NOTEMPTY)`, `(*NOTEMPTY_ATSTART)` or `(*NO_JIT)` matches the same with JIT as without.** The first two were ignored, and the third made matches fail.
+- **`PCRE2 class>>optionsFor: #jit_match` lists the options that function takes**: `noUTFCheck` is one, `noJIT` and `copyMatchedSubject` are not.
+- **An automatic callout no longer comes between a written callout and the item after it** in the Pharo backend.
+- **A match the C library refuses has no mark.** The mark was read after an error too, where PCRE2 leaves the one of the match before, or, before 10.50, an uninitialized pointer that could crash the VM.
+- **A callout that ends a match in the Pharo backend ends it at once**, also from inside a lookaround or an atomic group, and in DFA matching. Other alternatives used to run first, and a later callout could change the result.
+
 ## 2.2.1 — 2026-11-29
 
 ### Fixed

@@ -51,6 +51,22 @@ PCRE2BackendParityTest >> compile: pattern [
 ]
 
 { #category : 'private' }
+PCRE2BackendParityTest >> dfaMatch: pattern in: subject options: matchOptions [
+	"The offsets of every DFA match, longest first, or nil."
+
+	| matcher data |
+	matcher := self compile: pattern.
+	matcher addOptions: matchOptions.
+	data := matcher
+		        dfaMatchBytes: subject asByteArray
+		        from: 1
+		        to: subject size
+		        workspaceSize: 1000
+		        ovectorSize: 10.
+	^ data ifNotNil: [ (data offsets first: data resultCode * 2) asArray ]
+]
+
+{ #category : 'private' }
 PCRE2BackendParityTest >> matchInvalidUTF: pattern in: bytes [
 	"The offsets of the first match over possibly malformed subject bytes, or nil."
 
@@ -105,6 +121,17 @@ PCRE2BackendParityTest >> partialMatch: pattern in: bytes options: matchOptions 
 		  (data offsets first: 2) asArray }
 ]
 
+{ #category : 'private' }
+PCRE2BackendParityTest >> skipBefore: aVersion [
+	"Skip on a C library older than this {major. minor} version. The Pharo backend follows one version, whichever library is there."
+
+	| installed |
+	backend = PCRE2CompilerFFIBackend ifFalse: [ ^ self ].
+	installed := LibPCRE2 version.
+	(installed first > aVersion first or: [ installed first = aVersion first and: [ installed second >= aVersion second ] ])
+		ifFalse: [ self skip ]
+]
+
 { #category : 'tests' }
 PCRE2BackendParityTest >> testAnchoringIsNotOneOfTheStartOptimizations [
 	"Turning the start optimizations off stops PCRE2 looking for the characters a match can begin with, but a pattern that can only match in one place is still anchored."
@@ -115,6 +142,20 @@ PCRE2BackendParityTest >> testAnchoringIsNotOneOfTheStartOptimizations [
 		           options: PCRE2 noStartOptimize;
 		           compile: '^abc'.
 	self assert: ((matcher info: PCRE2 infoAllOptions) bitAnd: PCRE2 anchored) ~= 0
+]
+
+{ #category : 'tests' }
+PCRE2BackendParityTest >> testAutomaticCalloutsGiveWayToAWrittenOne [
+	"A callout written before an item, or before the end of the pattern, stands for the automatic one there."
+
+	self skipBefore: #( 10 50 ).
+	#( #( 'a(?C1)b' #( 255 1 255 ) ) #( 'a(?C1)' #( 255 1 ) ) #( '(a(?C1))|b(?C2)' #( 255 255 1 255 255 2 ) ) ) do: [ :case |
+			| matcher |
+			matcher := PCRE2Compiler new
+				           backend: backend;
+				           options: PCRE2 autoCallout;
+				           compile: case first.
+			self assert: (matcher calloutSites collect: [ :site | site number ]) asArray equals: case second ]
 ]
 
 { #category : 'tests' }
@@ -144,12 +185,116 @@ PCRE2BackendParityTest >> testByteOrderMarkMatchesAsRegexData [
 ]
 
 { #category : 'tests' }
+PCRE2BackendParityTest >> testCalloutAnswersDecideTheMatch [
+	"0 goes on, a positive integer backtracks, -1 ends without a match, and any other negative integer is an error, the ones PCRE2 reserves included."
+
+	| matches |
+	matches := [ :answer | (self compile: 'a(?C1)b?') matches: 'ab' calloutsDo: [ :event | answer ] ].
+	self assert: (matches value: 0).
+	self assert: (matches value: nil).
+	self deny: (matches value: 1).
+	self deny: (matches value: PCRE2 errorNoMatch).
+	{
+		PCRE2 errorPartial.
+		-3.
+		-999 } do: [ :answer |
+			self
+				should: [ matches value: answer ]
+				raise: PCRE2MatchError
+				withExceptionDo: [ :error | self assert: error messageText equals: (PCRE2 translateErrorCode: PCRE2 errorCallout) ] ].
+	self
+		should: [ matches value: PCRE2 errorCalloutMax ]
+		raise: PCRE2MatchError
+		withExceptionDo: [ :error | self assert: error messageText equals: (PCRE2 translateErrorCode: PCRE2 errorCalloutMax) ]
+]
+
+{ #category : 'tests' }
+PCRE2BackendParityTest >> testCalloutInsideAGroupEndsTheWholeMatch [
+	"A callout in a lookaround or an atomic group ends the match it is in, not that group alone."
+
+	{
+		{
+			'(?!(?C1)a)(?C2)b'.
+			'b'.
+			PCRE2 errorNoMatch }.
+		{ '(?>(?C1)a)|(?C2)a'. 'ab'. -5000 }.
+		{ '(?:a(?<=a(?C1))|(?C2)a)'. 'ab'. -5000 } } do: [ :case |
+			| matcher numbers find |
+			matcher := self compile: case first.
+			numbers := OrderedCollection new.
+			find := [
+				        matcher findMatch: case second calloutsDo: [ :event |
+						        numbers add: event number.
+						        case third ] ].
+			case third = PCRE2 errorNoMatch
+				ifTrue: [ self assert: find value isNil ]
+				ifFalse: [ self should: find raise: PCRE2MatchError ].
+			self assert: numbers asArray equals: #( 1 ) ]
+]
+
+{ #category : 'tests' }
+PCRE2BackendParityTest >> testCalloutStartMatchFollowsAResetMatchStart [
+
+	| matcher starts |
+	self skipBefore: #( 10 50 ).
+	matcher := self compile: 'a\K(?C1)b(?C2)c'.
+	matcher addOptions: PCRE2 noJIT.
+	starts := OrderedCollection new.
+	self
+		assert: (matcher findMatch: '_abc' calloutsDo: [ :event |
+					 starts add: event number -> event startMatch.
+					 0 ]) offsets
+		equals: #( 2 4 ).
+	self assert: starts asArray equals: {
+			(1 -> 2).
+			(2 -> 2) }
+]
+
+{ #category : 'tests' }
 PCRE2BackendParityTest >> testCodeUnitCaptureDoesNotReadBeyondItsUTF8Slice [
 
 	| match |
 	match := (self compile: '\C') findMatch: 'é'.
 	self assert: match offsets equals: #( 0 1 ).
 	self should: [ match readMatch ] raise: ZnCharacterEncodingError
+]
+
+{ #category : 'tests' }
+PCRE2BackendParityTest >> testCodeUnitRunsGiveBackCodeUnits [
+	"Backtracking into a repetition that began inside a character stops where the repetition did."
+
+	| smiley accented |
+	self skipBefore: #( 10 50 ).
+	smiley := (Character value: 16r1F600) asString utf8Encoded.
+	accented := (String new: 2 withAll: (Character value: 16rE9)) utf8Encoded.
+	{
+		{
+			'\C+\C'.
+			smiley.
+			#( 0 4 ) }.
+		{
+			'\C\C+\C'.
+			accented.
+			#( 0 4 ) }.
+		{
+			'\A\C*?\C\z'.
+			smiley.
+			#( 0 4 ) }.
+		{
+			'\A\C[^x]?\A'.
+			accented.
+			#(  ) } } do: [ :case | self assert: (self offsetsOf: case first in: case second) equals: case third ]
+]
+
+{ #category : 'tests' }
+PCRE2BackendParityTest >> testDFAEndAnchoringAppliesToTheLongestMatch [
+
+	self skipBefore: #( 10 50 ).
+	self assert: (self dfaMatch: 'a|ab' in: 'ab' options: PCRE2 endAnchored) equals: #( 0 2 0 1 ).
+	self assert: (self dfaMatch: 'a|ab' in: 'ab' options: PCRE2 endAnchored | PCRE2 dfaShortest) equals: #( 0 2 ).
+	self assert: (self dfaMatch: 'a' in: 'aba' options: PCRE2 endAnchored | PCRE2 dfaShortest) equals: #( 2 3 ).
+	self assert: (self dfaMatch: 'a' in: 'ab' options: PCRE2 endAnchored | PCRE2 dfaShortest) isNil.
+	self assert: (self dfaMatch: '(?>a+)b' in: 'aab' options: PCRE2 endAnchored | PCRE2 dfaShortest) equals: #( 0 3 )
 ]
 
 { #category : 'tests' }
@@ -250,6 +395,41 @@ PCRE2BackendParityTest >> testMatchesIsAnchoredAtBothEnds [
 ]
 
 { #category : 'tests' }
+PCRE2BackendParityTest >> testOffsetLimitBeyondTheSubjectIsRefused [
+
+	| matcher refuses |
+	self skipBefore: #( 10 50 ).
+	matcher := PCRE2Compiler new
+		           backend: backend;
+		           options: PCRE2 useOffsetLimit;
+		           compile: 'b'.
+	refuses := [ :block |
+		           self
+			           should: block
+			           raise: PCRE2MatchError
+			           withExceptionDo: [ :error |
+			           self assert: error messageText equals: (PCRE2 translateErrorCode: PCRE2 errorBadOffsetLimitValue) ] ].
+	matcher context offsetLimit: 3.
+	self assert: (matcher findMatch: 'aab') offsets equals: #( 2 3 ).
+	refuses value: [ matcher findMatch: 'ab' ].
+	refuses value: [
+			matcher
+				dfaMatchBytes: #[ 97 98 ]
+				from: 1
+				to: 2
+				workspaceSize: 100
+				ovectorSize: 2 ].
+	matcher context offsetLimit: 1.
+	self assert: (matcher findMatch: 'aab') isNil.
+	self assert: (matcher
+			 dfaMatchBytes: #[ 97 97 98 ]
+			 from: 1
+			 to: 3
+			 workspaceSize: 100
+			 ovectorSize: 2) isNil
+]
+
+{ #category : 'tests' }
 PCRE2BackendParityTest >> testPartialMatchingReportsAssertionsThatWantedMoreSubject [
 	"A word boundary, and an assertion that held only because the subject ends where it does, are reasons PCRE2 answers a partial match rather than a match."
 
@@ -278,6 +458,22 @@ PCRE2BackendParityTest >> testPatternsThatCanOnlyMatchInOnePlaceAreAnchored [
 		self assert: (self anchorsItsOwnStart: pattern) description: pattern ].
 	#( 'abc' '(?m)^abc' '^a|b' '.*x' '(^ab)*' '(?s)(.*)x\1' '(?s).*(*PRUNE)x' '(?s)(?>.*)x' '(*ACCEPT:XX)^abc' ) do: [ :pattern |
 		self deny: (self anchorsItsOwnStart: pattern) description: pattern ]
+]
+
+{ #category : 'tests' }
+PCRE2BackendParityTest >> testRemovedUTF8LeadBytesAreNamedFirst [
+	"RFC 3629 removed the characters of five and six bytes, so their lead bytes are wrong whatever follows."
+
+	self skipBefore: #( 10 50 ).
+	{
+		(#[ 248 ] -> -13).
+		(#[ 88 251 127 ] -> -13).
+		(#[ 252 ] -> -14).
+		(#[ 88 253 127 ] -> -14) } do: [ :case |
+			self
+				should: [ (self compile: 'x') matchBytes: case key from: 1 to: case key size ]
+				raise: PCRE2MatchError
+				withExceptionDo: [ :error | self assert: error messageText equals: (PCRE2 translateErrorCode: case value) ] ]
 ]
 
 { #category : 'tests' }

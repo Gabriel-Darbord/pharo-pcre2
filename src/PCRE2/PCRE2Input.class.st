@@ -100,6 +100,13 @@ PCRE2Input >> displayFrom: start to: end [
 						  nextPut: $} ] ]
 ]
 
+{ #category : 'testing' }
+PCRE2Input >> isKnownValidUTF [
+	"Whether my storage is valid UTF by the way I was made, so that PCRE2 does not need to check it."
+
+	^ false
+]
+
 { #category : 'decoding' }
 PCRE2Input >> nextFromStream: aStream [
 

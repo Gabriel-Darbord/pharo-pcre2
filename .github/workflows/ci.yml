@@ -106,3 +106,39 @@ jobs:
         run: smalltalkci -s ${{ matrix.smalltalk }} .smalltalk-lib.ston
         shell: bash
         timeout-minutes: 15
+
+  # Ubuntu packages an older PCRE2, on which the tests of what 10.50 changed skip the
+  # C binding. This job runs them, and compares both backends on the version the Pharo
+  # one follows.
+  latest-c-library:
+    needs: changes
+    runs-on: ubuntu-latest
+    env:
+      PCRE2_VERSION: '10.50'
+      PCRE2_SHA256: 6b82c13aec938cc8187e31d067277160ebd2262524c3ecd2dbf392511d623e4d
+    name: Pharo64-14 with PCRE2 10.50
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build PCRE2 over the packaged one
+        if: ${{ needs.changes.outputs.code == 'true' }}
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-$PCRE2_VERSION/pcre2-$PCRE2_VERSION.tar.gz"
+          echo "$PCRE2_SHA256  pcre2-$PCRE2_VERSION.tar.gz" | sha256sum --check
+          tar -xzf "pcre2-$PCRE2_VERSION.tar.gz"
+          cd "pcre2-$PCRE2_VERSION"
+          libdir="/usr/lib/$(gcc -print-multiarch)"
+          ./configure --prefix=/usr --libdir="$libdir" --enable-jit --enable-pcre2-16 --enable-pcre2-32 --disable-static
+          make -j"$(nproc)"
+          sudo make install
+          sudo ldconfig
+          pcre2test -C | head -n 1 | grep -F "$PCRE2_VERSION"
+      - uses: hpi-swa/setup-smalltalkCI@v1
+        if: ${{ needs.changes.outputs.code == 'true' }}
+        with:
+          smalltalk-image: Pharo64-14
+      - name: Load and test every group, both backends and the tools
+        if: ${{ needs.changes.outputs.code == 'true' }}
+        run: smalltalkci -s Pharo64-14 .smalltalk-lib.ston
+        shell: bash
+        timeout-minutes: 15

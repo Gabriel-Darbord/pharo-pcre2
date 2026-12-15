@@ -21,6 +21,7 @@ PCRE2MatcherPharoBackend >> dfaMatch: bytes from: start to: length matchData: da
 	mapping := decoded second.
 	initial := start.
 	(start between: 0 and: text size) ifFalse: [ PCRE2MatchError signal: 'bad offset value' ].
+	self checkOffsetLimitIn: text.
 	"PCRE2 leaves invalid UTF subjects to the ordinary matching function."
 	self matchesInvalidUTF ifTrue: [ ^ PCRE2 errorDFAInvalidUTF ].
 	((options bitAnd: PCRE2 noUTFCheck) = 0 and: [ (text isBoundary: start) not ]) ifTrue: [
@@ -42,6 +43,7 @@ PCRE2MatcherPharoBackend >> dfaMatch: bytes from: start to: length matchData: da
 	lastIndex := (continuation isNotNil or: [ ((options bitOr: compileOptions) bitAnd: PCRE2 anchored) ~= 0 ])
 		             ifTrue: [ initial ]
 		             ifFalse: [ text size ].
+	matcher context offsetLimit ifNotNil: [ :offsetLimit | lastIndex := lastIndex min: offsetLimit ].
 	minimum := self shortestMatchLength.
 	(compileOptions bitAnd: PCRE2 firstLine) ~= 0 ifTrue: [ lastIndex := lastIndex min: (self firstLineEndIn: text from: initial) ].
 	candidate := initial.

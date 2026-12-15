@@ -47,3 +47,9 @@ PCRE2UTF32Matcher >> preparedInputFor: aStringOrInput [
 
 	^ aStringOrInput asPCRE2UTF32Input
 ]
+
+{ #category : 'private' }
+PCRE2UTF32Matcher >> startsCharacterAt: offset in: bytes [
+
+	^ true
+]

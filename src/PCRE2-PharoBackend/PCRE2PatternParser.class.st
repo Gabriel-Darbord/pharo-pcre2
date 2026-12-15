@@ -2112,7 +2112,7 @@ PCRE2PatternParser >> sequence [
 	nodes := OrderedCollection new.
 	self skipIgnored.
 	[ self atEnd not and: [ self peek ~= $) and: [ self peek ~= $| ] ] ] whileTrue: [
-			((options bitAnd: PCRE2 autoCallout) ~= 0 and: [ (pattern findString: '(?C' startingAt: position) ~= position ]) ifTrue: [
+			((self wantsAutomaticCalloutAfter: nodes) and: [ (pattern findString: '(?C' startingAt: position) ~= position ]) ifTrue: [
 					nodes add: (self
 							 newCallout: PCRE2 automaticCalloutNumber
 							 string: nil
@@ -2124,11 +2124,12 @@ PCRE2PatternParser >> sequence [
 			itemLengths at: (self codeUnitOffsetAt: position) put: (self atEnd
 					 ifTrue: [ 0 ]
 					 ifFalse: [ 1 ]).
-			nodes add: (self
-					 newCallout: PCRE2 automaticCalloutNumber
-					 string: nil
-					 stringStart: nil
-					 position: position) ].
+			(self wantsAutomaticCalloutAfter: nodes) ifTrue: [
+					nodes add: (self
+							 newCallout: PCRE2 automaticCalloutNumber
+							 string: nil
+							 stringStart: nil
+							 position: position) ] ].
 	^ PCRE2SequenceNode new children: nodes asArray
 ]
 
@@ -2556,6 +2557,14 @@ PCRE2PatternParser >> versionCondition [
 		          ifTrue: [ current first > major or: [ current first = major and: [ current second >= minor ] ] ]
 		          ifFalse: [ current = requested ].
 	^ result
+]
+
+{ #category : 'parsing' }
+PCRE2PatternParser >> wantsAutomaticCalloutAfter: nodes [
+	"Whether PCRE2_AUTO_CALLOUT puts a callout after these nodes. A callout written last already stops at the same place."
+
+	(options bitAnd: PCRE2 autoCallout) = 0 ifTrue: [ ^ false ].
+	^ nodes isEmpty or: [ (nodes last isKindOf: PCRE2CalloutNode) not ]
 ]
 
 { #category : 'parsing - classes' }

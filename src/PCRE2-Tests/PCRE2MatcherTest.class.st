@@ -25,6 +25,16 @@ PCRE2MatcherTest >> assertRegex: pattern matchPersists: subject [
 	self assert: match readMatch equals: expected
 ]
 
+{ #category : 'private' }
+PCRE2MatcherTest >> jitRegex: pattern [
+	"The pattern compiled for JIT, or a skipped test where there is none."
+
+	| regex |
+	regex := pattern asPerlCompatibleRegex.
+	regex isJIT ifFalse: [ self skip: 'JIT is not available' ].
+	^ regex
+]
+
 { #category : 'tests' }
 PCRE2MatcherTest >> testASCIIFindAllFastPath [
 
@@ -349,6 +359,106 @@ PCRE2MatcherTest >> testInfo [
 ]
 
 { #category : 'tests' }
+PCRE2MatcherTest >> testJITMatchingKeepsToTheOptionsItTakes [
+	"pcre2_jit_match() ignores PCRE2_ANCHORED and makes no copy for PCRE2_COPY_MATCHED_SUBJECT, so those matches take pcre2_match()."
+
+	| regex |
+	regex := self jitRegex: 'b'.
+	regex addOptions: PCRE2 copyMatchedSubject.
+	self assert: (regex findMatch: 'ab') offsets equals: #( 1 2 ).
+	regex addOptions: PCRE2 anchored.
+	self assert: (regex findMatch: 'ab') isNil
+]
+
+{ #category : 'tests' }
+PCRE2MatcherTest >> testJITMatchingObeysTheVerbsAPatternStartsWith [
+	"pcre2_jit_match() ignores them, and fails on a pattern that (*NO_JIT) kept from being compiled."
+
+	self assert: ((self jitRegex: '(*NOTEMPTY)a?') findAll: 'bab') asArray equals: #( 'a' ).
+	self deny: ((self jitRegex: '(*NOTEMPTY)a?') search: 'b').
+	self assert: ((self jitRegex: '(*NOTEMPTY_ATSTART)a?') findMatch: 'b') offsets equals: #( 1 1 ).
+	self assert: ('(*NO_JIT)a' asPerlCompatibleRegex findAll: 'aa') asArray equals: #( 'a' 'a' )
+]
+
+{ #category : 'tests' }
+PCRE2MatcherTest >> testJITMatchingRefusesAnOffsetLimitThePatternDoesNotTake [
+
+	| regex |
+	regex := self jitRegex: 'b'.
+	regex context offsetLimit: 1.
+	self should: [ regex findMatch: 'ab' ] raise: PCRE2MatchError
+]
+
+{ #category : 'tests' }
+PCRE2MatcherTest >> testJITMatchingRefusesInvalidUTF [
+	"pcre2_jit_match() does not check the subject, and what it does with an invalid one is undefined."
+
+	| regex |
+	regex := self jitRegex: 'b'.
+	self should: [ regex matchBytes: #[ 97 255 98 ] from: 1 to: 3 ] raise: PCRE2MatchError.
+	self should: [ regex matchBytes: #[ 97 195 ] from: 1 to: 2 ] raise: PCRE2MatchError
+]
+
+{ #category : 'tests' }
+PCRE2MatcherTest >> testLoopOverBytesChecksEachStart [
+	"After an empty match, the raw loop moves by one byte, here into the middle of a character."
+
+	self
+		should: [
+				'\Gx*' asPerlCompatibleRegex
+					matchAllBytes: #[ 195 169 97 ]
+					from: 1
+					to: 3
+					do: [ :match |  ] ]
+		raise: PCRE2MatchError
+]
+
+{ #category : 'tests' }
+PCRE2MatcherTest >> testLoopOverBytesFromALaterStartMatchesAsSeparateCallsDo [
+	"PCRE2 does not check what comes before the first start, so the loop must not say that all is valid: \X would then read it."
+
+	| regex regionals bytes separate ranges start |
+	regex := '\X' asPerlCompatibleRegex.
+	regex addOptions: PCRE2 noJIT.
+	regionals := #[ 240 159 135 166 ].
+	bytes := #[ 240 159 135 ] , regionals , regionals , regionals , regionals.
+	separate := OrderedCollection new.
+	start := 4.
+	[ start <= bytes size ] whileTrue: [
+			| offsets |
+			offsets := (regex matchBytes: bytes from: start to: bytes size) offsets asArray.
+			separate add: offsets.
+			start := offsets second + 1 ].
+	ranges := OrderedCollection new.
+	regex
+		matchAllBytes: bytes
+		from: 4
+		to: bytes size
+		offsetsDo: [ :offsets | ranges add: offsets asArray ].
+	self assert: ranges equals: separate
+]
+
+{ #category : 'tests' }
+PCRE2MatcherTest >> testLoopsOverMatchesKeepToCharacters [
+	"Only the first match of a loop checks the subject, so each one after it must start at a character."
+
+	| accented euro smiley |
+	accented := (Character value: 16rE9) asString.
+	euro := (Character value: 16r20AC) asString.
+	smiley := (Character value: 16r1F600) asString.
+	self assert: ((accented , '?') asPerlCompatibleRegex findAll: accented , 'a' , accented) asArray equals: {
+			accented.
+			''.
+			accented.
+			'' }.
+	self assert: ('' asPerlCompatibleRegex findAll: accented , euro , smiley) size equals: 4.
+	self assert: (euro asPerlCompatibleRegex split: accented , euro , smiley , euro , 'a') asArray equals: {
+			accented.
+			smiley.
+			'a' }
+]
+
+{ #category : 'tests' }
 PCRE2MatcherTest >> testMark [
 
 	| regex |
@@ -553,11 +663,10 @@ PCRE2MatcherTest >> testMatchesIsAnchoredAtBothEnds [
 
 { #category : 'tests' }
 PCRE2MatcherTest >> testMatchesIsAnchoredAtBothEndsOnAJITCompiledPattern [
-	"pcre2_jit_match() ignores PCRE2_ANCHORED and PCRE2_ENDANCHORED, so a JIT-compiled pattern must not take that path for a full match."
+	"pcre2_jit_match() does not take PCRE2_ANCHORED and PCRE2_ENDANCHORED, so a JIT-compiled pattern must not take that path for a full match."
 
 	| regex |
-	regex := 'a|ab' asPerlCompatibleRegex.
-	regex isJIT ifFalse: [ ^ self skip: 'JIT is not available' ].
+	regex := self jitRegex: 'a|ab'.
 	self assert: (regex matches: 'ab').
 	self deny: (regex matches: 'xab').
 	self deny: (regex matches: 'abx').
@@ -636,6 +745,19 @@ PCRE2MatcherTest >> testNonASCIIByteStringSubjectIsEncoded [
 	self assert: match subject equals: (ZnUTF8Encoder default encodeString: subject).
 	self assert: match decoder class equals: ZnUTF8Encoder.
 	self assert: match readMatch equals: 'é'
+]
+
+{ #category : 'tests' }
+PCRE2MatcherTest >> testOnlyInputMadeFromAStringIsTakenAsValid [
+
+	| regex input |
+	self assert: 'abc' asPCRE2UTF8Input isKnownValidUTF.
+	self deny: 'abc' asByteArray asPCRE2UTF8Input isKnownValidUTF.
+	regex := 'c' asPerlCompatibleRegex.
+	input := PCRE2UTF8Input new bytes: #[ 255 99 ].
+	self should: [ regex findMatch: input ] raise: PCRE2MatchError.
+	regex isJIT: false.
+	self should: [ regex findMatch: input ] raise: PCRE2MatchError
 ]
 
 { #category : 'tests' }
@@ -976,16 +1098,13 @@ PCRE2MatcherTest >> testWithOffsetLimit [
 
 { #category : 'tests' }
 PCRE2MatcherTest >> testZeroTerminated [
+	"pcre2_jit_match() does not take a subject without a length, so this match goes to pcre2_match()."
 
 	| encoder match regex subject utfSubject |
 	regex := '.*' asPerlCompatibleRegex.
 	subject := 'abc' , Character null asString , 'def'.
 	encoder := ZnUTF8Encoder default.
 	utfSubject := encoder encodeString: subject.
-
-	"jit_match() does not support null-terminated string subjects; disable the fast path for support."
-	regex isJIT: false.
-
 	match := regex matchBytes: utfSubject from: 1 to: PCRE2 zeroTerminated.
 	self assert: match count equals: 1.
 	self assert: (encoder decodeBytes: match readMatch) equals: 'abc'

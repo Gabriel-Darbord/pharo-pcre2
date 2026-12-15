@@ -35,11 +35,8 @@ PCRE2MatchContextFFIBackend >> calloutBlock: aBlock [
 	callback := self
 		            newCallbackWithSignature: #(int (void *calloutBlock, void *userData))
 		            block: [ :calloutBlockAddress :userData |
-			            | answer |
-			            answer := aBlock value: (PCRE2CalloutEvent fromCalloutBlock: calloutBlockAddress codeUnitWidth: self codeUnitWidth).
-			            answer isInteger
-				            ifTrue: [ answer ]
-				            ifFalse: [ 0 ] ].
+			            PCRE2 calloutResultFor:
+				            (aBlock value: (PCRE2CalloutEvent fromCalloutBlock: calloutBlockAddress codeUnitWidth: self codeUnitWidth)) ].
 	rc := self setCalloutCallback: callback.
 	rc < 0 ifTrue: [ self errorCode: rc ].
 	calloutBlock := aBlock.

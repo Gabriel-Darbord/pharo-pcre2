@@ -15,7 +15,8 @@ Class {
 		'backend',
 		'patternInput',
 		'lastMatch',
-		'lastStream'
+		'lastStream',
+		'startsWithVerb'
 	],
 	#category : 'PCRE2',
 	#package : 'PCRE2'
@@ -70,13 +71,16 @@ PCRE2Matcher >> calloutSitesDo: aBlock [
 ]
 
 { #category : 'private' }
-PCRE2Matcher >> canUseJITForOptions: matchOptions [
-	"Answer whether the pattern has JIT code for the requested matching mode. The jit_match() fast path does not fall back when that mode was not JIT-compiled, and it does not accept the match-time anchoring options PCRE2_ANCHORED and PCRE2_ENDANCHORED: pcre2_match() runs those through the interpreter."
+PCRE2Matcher >> canUseJITForOptions: matchOptions from: start to: end [
+	"Whether pcre2_jit_match() may run this match. It checks none of its arguments, and what it does with one that pcre2_match() would refuse is undefined: the subject must be known to be valid UTF, which PCRE2_NO_UTF_CHECK promises, the range must lie inside it, and only the options of complete matching may be set. It also ignores the verbs a pattern can start with, such as (*NOTEMPTY), and fails after (*NO_JIT). Any other match goes to pcre2_match(), which makes its checks and then runs the same JIT code when it can."
 
 	isJIT ifFalse: [ ^ false ].
-	(matchOptions bitAnd: PCRE2 noJIT | PCRE2 anchored | PCRE2 endAnchored) ~~ 0 ifTrue: [ ^ false ].
-	(matchOptions bitAnd: PCRE2 partialHard) ~~ 0 ifTrue: [ ^ (compiler optionsJIT bitAnd: PCRE2 jitPartialHard) ~~ 0 ].
-	(matchOptions bitAnd: PCRE2 partialSoft) ~~ 0 ifTrue: [ ^ (compiler optionsJIT bitAnd: PCRE2 jitPartialSoft) ~~ 0 ].
+	(matchOptions bitAnd: PCRE2 noUTFCheck) = 0 ifTrue: [ ^ false ].
+	(matchOptions bitClear: PCRE2 noUTFCheck | PCRE2 notBOL | PCRE2 notEOL | PCRE2 notEmpty | PCRE2 notEmptyAtStart) = 0 ifFalse: [
+		^ false ].
+	(end ~= PCRE2 zeroTerminated and: [ start between: 1 and: end + 1 ]) ifFalse: [ ^ false ].
+	(context isNotNil and: [ context offsetLimit isNotNil ]) ifTrue: [ ^ false ].
+	startsWithVerb == false ifFalse: [ ^ false ].
 	^ (compiler optionsJIT bitAnd: PCRE2 jitComplete) ~~ 0
 ]
 
@@ -353,11 +357,7 @@ PCRE2Matcher >> findHardPartialMatch: subject [
 PCRE2Matcher >> findMatch: subject [
 	"Returns standalone match data for the first matching substring, or nil."
 
-	| input match |
-	input := self preparedInputFor: subject.
-	match := self matchBytes: input bytes from: 1 to: input size.
-	match ifNotNil: [ match input: input ].
-	^ match
+	^ self matchInput: (self preparedInputFor: subject) options: options
 ]
 
 { #category : 'callouts' }
@@ -378,19 +378,7 @@ PCRE2Matcher >> findPartialMatch: subject [
 PCRE2Matcher >> findPartialMatch: subject option: partialOption [
 	"Answer the first complete or partial match using partialOption, or nil."
 
-	| input match matchOptions rc |
-	matchOptions := self optionsWithPartialOption: partialOption.
-	input := self preparedInputFor: subject.
-	match := self newMatchData.
-	rc := self
-		      matchBytes: input bytes
-		      from: 1
-		      to: input size
-		      options: matchOptions
-		      into: match.
-	rc == PCRE2 errorNoMatch ifTrue: [ ^ nil ].
-	match input: input.
-	^ match
+	^ self matchInput: (self preparedInputFor: subject) options: (self optionsWithPartialOption: partialOption)
 ]
 
 { #category : 'matching' }
@@ -446,7 +434,7 @@ PCRE2Matcher >> isJIT [
 
 { #category : 'accessing' }
 PCRE2Matcher >> isJIT: aBoolean [
-	"Set whether the pattern is used as JIT-compiled. False forces match() over the jit_match() fast path, for its validity checks; true for a pattern that is not JIT-compiled makes matches fail."
+	"Set whether the pattern is used as JIT-compiled. False sends every match through pcre2_match() rather than the pcre2_jit_match() fast path; true for a pattern that is not JIT-compiled makes matches fail."
 
 	isJIT := aBoolean and: [ compiler optionsJIT ~~ 0 ]
 ]
@@ -525,11 +513,12 @@ PCRE2Matcher >> matchAll: input from: start to: end do: aBlock [
 PCRE2Matcher >> matchAllBytes: subject from: start to: end advancingEmptyMatchesWith: nextStartBlock do: aBlock [
 	"Iterate like pcre2_next_match(), using nextStartBlock to advance after an empty match that has no consuming alternative."
 
-	| extraOptions match offset retryingEmpty subjectEnd |
+	| extraOptions match offset retryingEmpty subjectEnd validity |
 	offset := start - 1.
 	subjectEnd := end.
 	extraOptions := 0.
 	retryingEmpty := false.
+	validity := 0.
 	[ offset <= subjectEnd ] whileTrue: [
 			| rc |
 			match := self newMatchData.
@@ -537,7 +526,7 @@ PCRE2Matcher >> matchAllBytes: subject from: start to: end advancingEmptyMatches
 				      matchBytes: subject
 				      from: offset + 1
 				      to: subjectEnd
-				      options: options | extraOptions
+				      options: options | extraOptions | validity
 				      into: match.
 			rc == PCRE2 errorNoMatch
 				ifTrue: [
@@ -554,7 +543,9 @@ PCRE2Matcher >> matchAllBytes: subject from: start to: end advancingEmptyMatches
 						retryingEmpty := offsets first = endOffset.
 						extraOptions := retryingEmpty
 							                ifTrue: [ PCRE2 notEmptyAtStart ]
-							                ifFalse: [ 0 ] ] ]
+							                ifFalse: [ 0 ] ].
+			"PCRE2 leaves unchecked what comes before the first start, where a lookbehind or \X can read."
+			start = 1 ifTrue: [ validity := self validityOptionAt: offset in: subject ] ]
 ]
 
 { #category : 'prepared matching' }
@@ -631,14 +622,14 @@ PCRE2Matcher >> matchBytes: subject from: start to: end options: matchOptions [
 
 { #category : 'prepared matching' }
 PCRE2Matcher >> matchBytes: subject from: start to: end options: matchOptions into: aPCRE2Match [
-	"Match over an inclusive 1-based code-unit range of prepared storage with matchOptions, into the given match data."
+	"Match over an inclusive 1-based code-unit range of prepared storage with matchOptions, into the given match data. PCRE2 checks that the storage is valid UTF unless matchOptions has PCRE2_NO_UTF_CHECK, which promises that it is."
 
 	| rc |
 	self validateUsableMatchData: aPCRE2Match.
 	aPCRE2Match reset.
 	aPCRE2Match namedGroups: self namedGroups.
 
-	rc := (self canUseJITForOptions: matchOptions)
+	rc := (self canUseJITForOptions: matchOptions from: start to: end)
 		      ifFalse: [
 				      self
 					      match: subject
@@ -683,20 +674,29 @@ PCRE2Matcher >> matchData: aPCRE2Match [
 	self error: 'PCRE2Matcher no longer accepts stored match data; pass it to a match operation instead'
 ]
 
-{ #category : 'matching' }
-PCRE2Matcher >> matches: subject [
-	"Returns whether the regex fully matches the subject. The match is anchored at both ends (PCRE2_ANCHORED | PCRE2_ENDANCHORED), so it succeeds whenever some way of matching spans the whole subject, not only when the leftmost match found by an unanchored search does: 'a|ab' matches 'ab', and 'a+?' matches 'aaa'. A full match is never partial, and PCRE2 refuses partial matching with PCRE2_ENDANCHORED, so the partial options are left out."
+{ #category : 'private' }
+PCRE2Matcher >> matchInput: input options: matchOptions [
+	"Match over the whole of prepared input; answer the match, or nil."
 
-	| input match |
-	input := self preparedInputFor: subject.
+	| match |
 	match := self
 		         matchBytes: input bytes
 		         from: 1
 		         to: input size
-		         options: ((options bitClear: PCRE2 partialHard | PCRE2 partialSoft) bitOr: PCRE2 anchored | PCRE2 endAnchored).
-	match ifNil: [ ^ self rememberMatch: nil ].
-	match input: input.
-	^ self rememberMatch: match
+		         options: (input isKnownValidUTF
+				          ifTrue: [ matchOptions bitOr: PCRE2 noUTFCheck ]
+				          ifFalse: [ matchOptions ]).
+	match ifNotNil: [ match input: input ].
+	^ match
+]
+
+{ #category : 'matching' }
+PCRE2Matcher >> matches: subject [
+	"Returns whether the regex fully matches the subject. The match is anchored at both ends (PCRE2_ANCHORED | PCRE2_ENDANCHORED), so it succeeds whenever some way of matching spans the whole subject, not only when the leftmost match found by an unanchored search does: 'a|ab' matches 'ab', and 'a+?' matches 'aaa'. A full match is never partial, and PCRE2 refuses partial matching with PCRE2_ENDANCHORED, so the partial options are left out."
+
+	^ self rememberMatch: (self
+			   matchInput: (self preparedInputFor: subject)
+			   options: ((options bitClear: PCRE2 partialHard | PCRE2 partialSoft) bitOr: PCRE2 anchored | PCRE2 endAnchored))
 ]
 
 { #category : 'callouts' }
@@ -764,11 +764,9 @@ PCRE2Matcher >> matchesOnStream: aStream do: aBlock [
 PCRE2Matcher >> matchesPrefix: subject [
 	"Returns whether the regex completely matches the start of the subject."
 
-	| input match |
-	input := self preparedInputFor: subject.
-	match := self matchBytes: input bytes from: 1 to: input size.
+	| match |
+	match := self findMatch: subject.
 	(match isNil or: [ match isPartial ]) ifTrue: [ ^ self rememberMatch: nil ].
-	match input: input.
 	match offsetsDo: [ :start :end | ^ self rememberMatch: (start == 1 ifTrue: [ match ]) ].
 	^ self rememberMatch: nil
 ]
@@ -874,7 +872,8 @@ PCRE2Matcher >> patternInput [
 { #category : 'private' }
 PCRE2Matcher >> patternInput: anInput [
 
-	patternInput := anInput
+	patternInput := anInput.
+	startsWithVerb := anInput size > 1 and: [ (anInput displayFrom: 1 to: 2) = '(*' ]
 ]
 
 { #category : 'copying' }
@@ -1008,31 +1007,38 @@ PCRE2Matcher >> setHandle: anAddress [
 PCRE2Matcher >> split: subject indicesDo: aBlock [
 	"Split subject on consuming matches, evaluating aBlock with each kept 1-based Pharo character range."
 
-	| input lastEndCharacterCount lastEndOffset match nextStart subjectEnd |
+	| input lastEndCharacterCount lastEndOffset match nextStart subjectEnd validity |
 	input := self preparedInputFor: subject.
 	lastEndOffset := 0.
 	lastEndCharacterCount := 0.
 	nextStart := 1.
+	validity := 0.
 	subjectEnd := input characterCountUpToCodeUnitOffset: input size.
-	[ nextStart <= (input size + 1) and: [ (match := self matchBytes: input bytes from: nextStart to: input size) isNotNil ] ]
-		whileTrue: [
-				| endCharacterCount endOffset offsets startCharacterCount startOffset |
-				offsets := match offsetsAt: 1.
-				startOffset := offsets first.
-				endOffset := offsets second.
-				[ startOffset < endOffset ] assertWithDescription: 'Regex cannot match null string'.
-				startCharacterCount := input
-					                       characterCountUpToCodeUnitOffset: startOffset
-					                       fromCodeUnitOffset: lastEndOffset
-					                       characterCount: lastEndCharacterCount.
-				aBlock value: lastEndCharacterCount + 1 value: startCharacterCount.
-				endCharacterCount := input
-					                     characterCountUpToCodeUnitOffset: endOffset
-					                     fromCodeUnitOffset: startOffset
-					                     characterCount: startCharacterCount.
-				lastEndOffset := endOffset.
-				lastEndCharacterCount := endCharacterCount.
-				nextStart := endOffset + 1 ].
+	[
+		nextStart <= (input size + 1) and: [
+				(match := self
+					          matchBytes: input bytes
+					          from: nextStart
+					          to: input size
+					          options: options | validity) isNotNil ] ] whileTrue: [
+			| endCharacterCount endOffset offsets startCharacterCount startOffset |
+			offsets := match offsetsAt: 1.
+			startOffset := offsets first.
+			endOffset := offsets second.
+			[ startOffset < endOffset ] assertWithDescription: 'Regex cannot match null string'.
+			startCharacterCount := input
+				                       characterCountUpToCodeUnitOffset: startOffset
+				                       fromCodeUnitOffset: lastEndOffset
+				                       characterCount: lastEndCharacterCount.
+			aBlock value: lastEndCharacterCount + 1 value: startCharacterCount.
+			endCharacterCount := input
+				                     characterCountUpToCodeUnitOffset: endOffset
+				                     fromCodeUnitOffset: startOffset
+				                     characterCount: startCharacterCount.
+			lastEndOffset := endOffset.
+			lastEndCharacterCount := endCharacterCount.
+			nextStart := endOffset + 1.
+			validity := self validityOptionAt: endOffset in: input bytes ].
 	aBlock value: lastEndCharacterCount + 1 value: subjectEnd
 ]
 
@@ -1041,6 +1047,13 @@ PCRE2Matcher >> startIndex [
 	"Matchers no longer keep the last match. Query startIndex on the returned PCRE2Match."
 
 	self error: 'PCRE2Matcher no longer keeps the last match; query startIndex on the returned PCRE2Match'
+]
+
+{ #category : 'private' }
+PCRE2Matcher >> startsCharacterAt: offset in: bytes [
+	"Whether the code unit at this zero-based offset can begin a character, as the end of the subject also does."
+
+	self subclassResponsibility
 ]
 
 { #category : 'private' }
@@ -1137,6 +1150,15 @@ PCRE2Matcher >> validateUsableMatchData: matchData [
 		PCRE2Error signal: 'Match data must use the same backend and code-unit width as the matcher' ].
 	(matchData isPersistent or: [ matchData isNull ]) ifTrue: [
 		PCRE2Error signal: 'Match data must hold an external PCRE2 match data block' ]
+]
+
+{ #category : 'private' }
+PCRE2Matcher >> validityOptionAt: offset in: bytes [
+	"The option to match from this offset with, in a subject that an earlier match has checked from its first code unit to its last. PCRE2 checks all that is left of the subject on each call unless told not to, so a loop over its matches would check it once per match. An offset inside a character, which \C and the empty matches of raw storage can lead to, is left for PCRE2 to refuse."
+
+	^ (self startsCharacterAt: offset in: bytes)
+		  ifTrue: [ PCRE2 noUTFCheck ]
+		  ifFalse: [ 0 ]
 ]
 
 { #category : 'callouts' }

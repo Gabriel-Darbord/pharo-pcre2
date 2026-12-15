@@ -37,6 +37,15 @@ LibPCRE2Test >> testConfig [
 ]
 
 { #category : 'tests' }
+LibPCRE2Test >> testLibraryIsTheOneBuiltForCI [
+	"CI names the version it builds in PCRE2_VERSION. The tests that need that version would skip on another library and hide it."
+
+	| expected |
+	expected := OSEnvironment current at: 'PCRE2_VERSION' ifAbsent: [ ^ self skip ].
+	self assert: LibPCRE2 versionString substrings first equals: expected
+]
+
+{ #category : 'tests' }
 LibPCRE2Test >> testNewMatchContext [
 
 	| context |

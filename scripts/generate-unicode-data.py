@@ -279,7 +279,7 @@ def generate(checkout, revision):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--pcre2', type=Path, required=True)
-    parser.add_argument('--revision', default='pcre2-10.49')
+    parser.add_argument('--revision', default='pcre2-10.50')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--packed-properties', type=Path,
                         help='where to write the base64 string for PCRE2UnicodeProperties')

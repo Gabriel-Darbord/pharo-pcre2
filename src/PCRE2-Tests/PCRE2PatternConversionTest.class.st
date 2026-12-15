@@ -33,9 +33,9 @@ PCRE2PatternConversionTest >> testConvertGlobCanUseCustomEscape [
 	| context regex |
 	self skipIfPatternConversionUnsupported.
 	context := LibPCRE2UTF8 newConvertContext.
-	context globEscape: $!.
+	context globEscape: $%.
 
-	regex := (LibPCRE2UTF8 convertGlob: 'file!*.st' context: context) asPerlCompatibleRegex.
+	regex := (LibPCRE2UTF8 convertGlob: 'file%*.st' context: context) asPerlCompatibleRegex.
 
 	self assert: (regex matches: 'file*.st').
 	self deny: (regex matches: 'fileABC.st')

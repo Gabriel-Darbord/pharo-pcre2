@@ -36,22 +36,21 @@ PCRE2CodeUnitText class >> utf8ErrorIn: bytes from: start [
 							^ {
 								  -22.
 								  offset } ].
-					first >= 16rFE ifTrue: [
+					first >= 16rF8 ifTrue: [ "The lead bytes of the five and six byte characters RFC 3629 removed, and two that never were lead bytes."
 							^ {
-								  -23.
+								  (first < 16rFC
+									   ifTrue: [ -13 ]
+									   ifFalse: [
+											   first < 16rFE
+												   ifTrue: [ -14 ]
+												   ifFalse: [ -23 ] ]).
 								  offset } ].
 					additional := first < 16rE0
 						              ifTrue: [ 1 ]
 						              ifFalse: [
 								              first < 16rF0
 									              ifTrue: [ 2 ]
-									              ifFalse: [
-											              first < 16rF8
-												              ifTrue: [ 3 ]
-												              ifFalse: [
-														              first < 16rFC
-															              ifTrue: [ 4 ]
-															              ifFalse: [ 5 ] ] ] ].
+									              ifFalse: [ 3 ] ].
 					remaining := bytes size - offset - 1.
 					remaining < additional ifTrue: [
 							^ {
@@ -72,21 +71,9 @@ PCRE2CodeUnitText class >> utf8ErrorIn: bytes from: start [
 												        ifTrue: [ -18 ]
 												        ifFalse: [ (first = 16rED and: [ second >= 16rA0 ]) ifTrue: [ -16 ] ] ]
 									        ifFalse: [
-											        additional = 3
-												        ifTrue: [
-														        (first = 16rF0 and: [ second < 16r90 ])
-															        ifTrue: [ -19 ]
-															        ifFalse: [ (first > 16rF4 or: [ first = 16rF4 and: [ second > 16r8F ] ]) ifTrue: [ -15 ] ] ]
-												        ifFalse: [
-														        additional = 4
-															        ifTrue: [
-																	        (first = 16rF8 and: [ second < 16r88 ])
-																		        ifTrue: [ -20 ]
-																		        ifFalse: [ -13 ] ]
-															        ifFalse: [
-																	        (first = 16rFC and: [ second < 16r84 ])
-																		        ifTrue: [ -21 ]
-																		        ifFalse: [ -14 ] ] ] ] ].
+											        (first = 16rF0 and: [ second < 16r90 ])
+												        ifTrue: [ -19 ]
+												        ifFalse: [ (first > 16rF4 or: [ first = 16rF4 and: [ second > 16r8F ] ]) ifTrue: [ -15 ] ] ] ].
 					code ifNotNil: [
 							^ {
 								  code.

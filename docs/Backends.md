@@ -10,7 +10,7 @@ Both implementation packages depend on the shared `PCRE2` package, which depends
 
 `PCRE2-PharoBackend` carries no Unicode data of its own. It reads general categories, simple case folding and decimal digits from Pharo's `Unicode` class, which carries them at Unicode 18.0 in Pharo 15, since pharo-project/pharo#20168. Pharo 14 and older carry them at Unicode 9.0, so on those versions loading `PCRE2-PharoBackend` also loads `PCRE2-UnicodeCompat`, which brings them at Unicode 17.0.0.
 
-Scripts, script extensions, bidi classes, binary properties and grapheme break properties, which Pharo has no table for, are in `PCRE2-UnicodeProperties`. Both packages are pinned to Unicode 17.0.0 using data from the PCRE2 10.49 release, and `PCRE2-UnicodeCompat` reads its tables with the decoder of `PCRE2-UnicodeProperties`, so it loads that package too.
+Scripts, script extensions, bidi classes, binary properties and grapheme break properties, which Pharo has no table for, are in `PCRE2-UnicodeProperties`. Both packages are pinned to Unicode 17.0.0 using data from the PCRE2 10.50 release, and `PCRE2-UnicodeCompat` reads its tables with the decoder of `PCRE2-UnicodeProperties`, so it loads that package too.
 
 The generator is `scripts/generate-unicode-data.py`, which writes the data as JSON and as two packed literals, `PCRE2UnicodeProperties class>>encoded` and `PCRE2PackedUnicodeTables class>>encoded`: the sections as LEB128 varints over code-point gaps, gzipped, in base64. They are about 35 kB and 10 kB. `PCRE2PackedProperties` leaves the 451 property range lists packed until a pattern names one, so an image pays for the properties it uses rather than for all of them. The literals are installed through Pharo MCP.
 
