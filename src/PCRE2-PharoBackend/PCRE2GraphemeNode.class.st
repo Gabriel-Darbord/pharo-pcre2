@@ -9,9 +9,9 @@ Class {
 }
 
 { #category : 'optimization' }
-PCRE2GraphemeNode >> canAutoPossess [
+PCRE2GraphemeNode >> characterKind [
 
-	^ true
+	^ PCRE2CharacterKind type: #grapheme predicate: nil
 ]
 
 { #category : 'matching' }
@@ -21,8 +21,14 @@ PCRE2GraphemeNode >> executeIn: engine state: state [
 			engine notePartial: state.
 			^ nil ].
 	state position: (PCRE2UnicodeData graphemeEndIn: engine subject from: state position).
-	state position = engine subject size ifTrue: [ engine notePartial: state ].
+	state position = engine subject size ifTrue: [ engine noteUnfinished: state ].
 	^ state
+]
+
+{ #category : 'testing' }
+PCRE2GraphemeNode >> isGroup [
+
+	^ false
 ]
 
 { #category : 'accessing' }

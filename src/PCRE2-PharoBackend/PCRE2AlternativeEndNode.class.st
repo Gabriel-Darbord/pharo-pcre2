@@ -24,6 +24,12 @@ PCRE2AlternativeEndNode >> maximumLength [
 	^ 0
 ]
 
+{ #category : 'optimization' }
+PCRE2AlternativeEndNode >> possessionIn: analysis [
+
+	^ analysis atGroupEnd
+]
+
 { #category : 'accessing' }
 PCRE2AlternativeEndNode >> previous: frames [
 

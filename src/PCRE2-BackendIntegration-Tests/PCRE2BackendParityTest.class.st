@@ -67,6 +67,44 @@ PCRE2BackendParityTest >> dfaMatch: pattern in: subject options: matchOptions [
 ]
 
 { #category : 'private' }
+PCRE2BackendParityTest >> dfaResultOf: pattern in: bytes options: matchOptions [
+	"The result code of one DFA match, with the offsets of every match it lists or of the partial one."
+
+	| matcher data |
+	matcher := self compile: pattern.
+	matcher options: matchOptions.
+	data := matcher
+		        dfaMatchBytes: bytes
+		        from: 1
+		        to: bytes size
+		        workspaceSize: 1000
+		        ovectorSize: 10.
+	^ data ifNil: [ { PCRE2 errorNoMatch } ] ifNotNil: [ { data resultCode } , (data offsets first: (data resultCode max: 1) * 2) asArray ]
+]
+
+{ #category : 'private' }
+PCRE2BackendParityTest >> eventsOf: pattern options: options in: subject [
+	"What each callout reports while the pattern is matched without the C JIT: its number, the length of the next item, the start of the match, the current position and the flags."
+
+	| matcher events |
+	matcher := PCRE2Compiler new
+		           backend: backend;
+		           options: options;
+		           compile: pattern.
+	matcher addOptions: PCRE2 noJIT.
+	events := OrderedCollection new.
+	matcher findMatch: subject calloutsDo: [ :event |
+			events add: {
+					event number.
+					event nextItemLength.
+					event startMatch.
+					event currentPosition.
+					event flags }.
+			0 ].
+	^ events asArray
+]
+
+{ #category : 'private' }
 PCRE2BackendParityTest >> matchInvalidUTF: pattern in: bytes [
 	"The offsets of the first match over possibly malformed subject bytes, or nil."
 
@@ -119,6 +157,35 @@ PCRE2BackendParityTest >> partialMatch: pattern in: bytes options: matchOptions 
 	^ {
 		  rc.
 		  (data offsets first: 2) asArray }
+]
+
+{ #category : 'private' }
+PCRE2BackendParityTest >> resumeDFA: pattern after: first in: second from: start [
+	"Match the end of a first chunk partially, then go on from start in a second one. Answer the result code with the offsets."
+
+	| matcher data workspace rc |
+	matcher := self compile: pattern.
+	data := matcher newMatchDataWithOvectorSize: 10.
+	workspace := ByteArray new: 4000.
+	matcher options: PCRE2 partialHard.
+	self
+		assert: (matcher
+				 dfaMatch: first
+				 from: 0
+				 to: first size
+				 matchData: data
+				 workspace: workspace
+				 size: 1000)
+		equals: PCRE2 errorPartial.
+	matcher options: PCRE2 dfaRestart.
+	rc := matcher
+		      dfaMatch: second
+		      from: start
+		      to: second size
+		      matchData: data
+		      workspace: workspace
+		      size: 1000.
+	^ { rc } , (data offsets first: (rc max: 0) * 2) asArray
 ]
 
 { #category : 'private' }
@@ -209,6 +276,16 @@ PCRE2BackendParityTest >> testCalloutAnswersDecideTheMatch [
 ]
 
 { #category : 'tests' }
+PCRE2BackendParityTest >> testCalloutFlagsMarkEveryStartAndBacktrack [
+	"Every start after the first one is also a backtrack, and so is going back into a repetition. PCRE2 makes a repetition possessive where what follows cannot match what is repeated, so there is nothing to go back to."
+
+	self assert: (self eventsOf: '(?C1)c' options: PCRE2 noStartOptimize in: 'b') equals: #( #( 1 1 0 0 1 ) #( 1 1 1 1 3 ) ).
+	self assert: (self eventsOf: 'b(?C1)c' options: PCRE2 noStartOptimize in: 'bb') equals: #( #( 1 1 0 1 1 ) #( 1 1 1 2 3 ) ).
+	self assert: (self eventsOf: '[ab]+(?C1)a' options: PCRE2 noStartOptimize | PCRE2 anchored in: 'abc') equals: #( #( 1 1 0 2 1 ) #( 1 1 0 1 2 ) ).
+	self assert: (self eventsOf: '[ab]*(?C1)[^ab]c' options: PCRE2 noStartOptimize | PCRE2 anchored in: 'aab') equals: #( #( 1 5 0 3 1 ) )
+]
+
+{ #category : 'tests' }
 PCRE2BackendParityTest >> testCalloutInsideAGroupEndsTheWholeMatch [
 	"A callout in a lookaround or an atomic group ends the match it is in, not that group alone."
 
@@ -248,6 +325,20 @@ PCRE2BackendParityTest >> testCalloutStartMatchFollowsAResetMatchStart [
 	self assert: starts asArray equals: {
 			(1 -> 2).
 			(2 -> 2) }
+]
+
+{ #category : 'tests' }
+PCRE2BackendParityTest >> testCalloutsReportTheLengthOfTheNextItem [
+	"For a group that is the length of what opens it, and for a callout before one that cannot repeat, that of the assertion itself."
+
+	{
+		'(?C1)(?<=ab)*'.
+		'(?C1)(?<=a)b'.
+		'(?C1)(?>a)b'.
+		'(?C1)(?:a)b'.
+		'(?C1)\b'.
+		'(?:(?C1))\b' } with: #( 4 4 3 3 2 1 ) do: [ :pattern :length |
+			self assert: (self eventsOf: pattern options: PCRE2 noStartOptimize in: 'ab') first second equals: length ]
 ]
 
 { #category : 'tests' }
@@ -298,6 +389,46 @@ PCRE2BackendParityTest >> testDFAEndAnchoringAppliesToTheLongestMatch [
 ]
 
 { #category : 'tests' }
+PCRE2BackendParityTest >> testDFAPartialMatchInsideAGroupEndsTheMatch [
+	"A group matched by itself that could have taken more text makes the whole match partial."
+
+	#( '(?:ab){2,}+' '(?:a|ab)++' '(a+)(?1)' ) with: #( 'ababab' 'abaab' 'aaaa' ) do: [ :pattern :subject |
+			self assert: (self dfaResultOf: pattern in: subject asByteArray options: PCRE2 partialSoft) equals: {
+					PCRE2 errorPartial.
+					0.
+					subject size } ]
+]
+
+{ #category : 'tests' }
+PCRE2BackendParityTest >> testDFARefusesALookbehindOfVariableLength [
+
+	self
+		should: [ self dfaResultOf: '(?<=a{1,2})b' in: 'ab' asByteArray options: 0 ]
+		raise: PCRE2MatchError
+		withExceptionDo: [ :error | self assert: error messageText equals: (PCRE2 translateErrorCode: -42) ].
+	self assert: (self dfaResultOf: '(?<=a|bc)b' in: 'ab' asByteArray options: 0) equals: #( 1 1 2 )
+]
+
+{ #category : 'tests' }
+PCRE2BackendParityTest >> testDFARepetitionGivesNothingBackToAnAssertion [
+	"PCRE2 makes a repetition possessive before an assertion too, except where the assertion can look at what it repeats."
+
+	self assert: (self dfaResultOf: 'a+(?=a)' in: 'aaa' asByteArray options: 0) equals: #( 2 0 2 0 1 ).
+	self assert: (self dfaResultOf: 'a*(?!b)' in: 'aab' asByteArray options: 0) equals: #( 2 0 1 0 0 ).
+	self assert: (self dfaResultOf: 'a+(?=b)' in: 'aab' asByteArray options: 0) equals: #( 1 0 2 ).
+	self assert: (self dfaResultOf: '^\N{0,2}\b' in: 'ab' asByteArray options: 0) equals: #( 2 0 2 0 0 )
+]
+
+{ #category : 'tests' }
+PCRE2BackendParityTest >> testDFARestartGoesOnFromTheGivenOffset [
+
+	self assert: (self resumeDFA: 'ac' after: 'a' in: 'xxc' from: 2) equals: #( 1 2 3 ).
+	self assert: (self resumeDFA: 'aa' after: 'ba' in: 'xxaab' from: 2) equals: #( 1 2 3 ).
+	self assert: (self resumeDFA: '.+?' after: 'b' in: 'xx' from: 2) equals: #( 1 2 2 ).
+	self assert: (self resumeDFA: 'b*' after: 'b' in: 'xxc' from: 2) equals: #( 1 2 2 )
+]
+
+{ #category : 'tests' }
 PCRE2BackendParityTest >> testDFAWorkspaceReuseInvalidatesOffsetsAndResumesRepetition [
 
 	| matcher workspace data |
@@ -328,6 +459,22 @@ PCRE2BackendParityTest >> testDFAWorkspaceReuseInvalidatesOffsetsAndResumesRepet
 				 size: 100)
 		equals: 1.
 	self assert: (data offsets first: 2) equals: #( 0 3 )
+]
+
+{ #category : 'tests' }
+PCRE2BackendParityTest >> testHardPartialMatchWaitsForTheLineFeedOfACRLF [
+
+	self
+		assert: (self partialMatch: 'a\R' in: #[ 97 13 ] options: PCRE2 partialHard)
+		equals: {
+				PCRE2 errorPartial.
+				#( 0 2 ) };
+		assert: (self partialMatch: 'a\R' in: #[ 97 13 ] options: PCRE2 partialSoft) equals: #( 1 #( 0 2 ) );
+		assert: (self dfaResultOf: 'a\R' in: #[ 97 13 ] options: PCRE2 partialHard) equals: {
+				PCRE2 errorPartial.
+				0.
+				2 };
+		assert: (self dfaResultOf: 'a\R' in: #[ 97 13 ] options: PCRE2 partialSoft) equals: #( 1 0 2 )
 ]
 
 { #category : 'tests' }
@@ -365,6 +512,18 @@ PCRE2BackendParityTest >> testInvalidUTFSubjectsAreMatchedFragmentByFragment [
 	self assert: (self matchInvalidUTF: '^WORD' in: word) equals: #( 0 4 ).
 	self assert: (self matchInvalidUTF: 'WORD\z' in: word) equals: #( 5 9 ).
 	self assert: (self matchInvalidUTF: '^WORD$' in: word) isNil
+]
+
+{ #category : 'tests' }
+PCRE2BackendParityTest >> testMatchStartResetBySubroutineInALookahead [
+	"\K in a group is allowed where the group stands. Called from a lookahead, it must not leave the start of the match after its end."
+
+	self skipBefore: #( 10 47 ).
+	self
+		should: [ self offsetsOf: '(?=(?1))(?(DEFINE)(ab\K))' in: 'ab' ]
+		raise: PCRE2MatchError
+		withExceptionDo: [ :error | self assert: error messageText equals: (PCRE2 translateErrorCode: -75) ].
+	self assert: (self offsetsOf: '(?=(?1))(?(DEFINE)(a\K))ab' in: 'ab') equals: #( 1 2 )
 ]
 
 { #category : 'tests' }
@@ -430,6 +589,16 @@ PCRE2BackendParityTest >> testOffsetLimitBeyondTheSubjectIsRefused [
 ]
 
 { #category : 'tests' }
+PCRE2BackendParityTest >> testPartialMatchCannotBeAnchoredAtTheEnd [
+
+	| refusal |
+	refusal := PCRE2 translateErrorCode: -34.
+	{ [ self partialMatch: 'a' in: 'a' asByteArray options: PCRE2 partialSoft | PCRE2 endAnchored ]. [
+		self dfaResultOf: 'a' in: 'a' asByteArray options: PCRE2 partialHard | PCRE2 endAnchored ] } do: [ :match |
+			self should: match raise: PCRE2MatchError withExceptionDo: [ :error | self assert: error messageText equals: refusal ] ]
+]
+
+{ #category : 'tests' }
 PCRE2BackendParityTest >> testPartialMatchingReportsAssertionsThatWantedMoreSubject [
 	"A word boundary, and an assertion that held only because the subject ends where it does, are reasons PCRE2 answers a partial match rather than a match."
 
@@ -448,6 +617,19 @@ PCRE2BackendParityTest >> testPartialMatchingReportsAssertionsThatWantedMoreSubj
 	self assert: (self partialMatch: '(?m)b$' in: #[ 97 98 10 99 100 ] options: PCRE2 partialHard) equals: {
 			1.
 			#( 1 2 ) }
+]
+
+{ #category : 'tests' }
+PCRE2BackendParityTest >> testPatternReportsWhetherItNamesALineEnd [
+
+	{
+		('\n' -> 1).
+		('[\r]a' -> 1).
+		('[\x09-\x0a]' -> 1).
+		('(?(DEFINE)\r)a' -> 1).
+		('a' -> 0).
+		('[^\n]' -> 0).
+		('\s\v\R' -> 0) } do: [ :case | self assert: ((self compile: case key) info: PCRE2 infoHasCrOrLf) equals: case value ]
 ]
 
 { #category : 'tests' }
@@ -474,6 +656,19 @@ PCRE2BackendParityTest >> testRemovedUTF8LeadBytesAreNamedFirst [
 				should: [ (self compile: 'x') matchBytes: case key from: 1 to: case key size ]
 				raise: PCRE2MatchError
 				withExceptionDo: [ :error | self assert: error messageText equals: (PCRE2 translateErrorCode: case value) ] ]
+]
+
+{ #category : 'tests' }
+PCRE2BackendParityTest >> testSearchDoesNotStartInsideACRLF [
+	"Where CRLF ends a line, a match that failed at a CR is not tried at its LF, unless the pattern names one of the two."
+
+	| subject |
+	subject := String crlf.
+	#( '(*CRLF)\W\z' '(*CRLF)\s\z' '(*CRLF)[^a]\z' '(*CRLF)[^\n]\z' '(*ANYCRLF)\v\z' '(*ANY)\v\z' ) do: [ :pattern |
+		self assert: (self offsetsOf: pattern in: subject) isEmpty description: pattern ].
+	#( '(*LF)\W\z' '(*CRLF)[\s\n]\z' '(*CRLF)\n\z' '(*CRLF)(?:\W\z|\r\r)' '(*CRLF)[\x09-\x0a]\z' ) do: [ :pattern |
+		self assert: (self offsetsOf: pattern in: subject) equals: #( 1 2 ) ].
+	self assert: (self dfaResultOf: '(*CRLF)\W\z' in: subject asByteArray options: 0) equals: { PCRE2 errorNoMatch }
 ]
 
 { #category : 'tests' }

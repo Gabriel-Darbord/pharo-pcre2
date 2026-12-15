@@ -6,11 +6,9 @@ Class {
 	#superclass : 'PCRE2MatchEngine',
 	#instVars : [
 		'shortest',
-		'autoPossessEnabled',
-		'suppressPossession',
 		'restartStates',
-		'currentState',
-		'workspaceLimit'
+		'workspaceLimit',
+		'endedAt'
 	],
 	#category : 'PCRE2-PharoBackend-DFA',
 	#package : 'PCRE2-PharoBackend-DFA'
@@ -25,77 +23,100 @@ PCRE2DFAMatchEngine >> acceptsEndOf: aState [
 		  ifFalse: [ self acceptsLengthOf: aState ]
 ]
 
-{ #category : 'as yet unclassified' }
-PCRE2DFAMatchEngine >> allMatches: initialState [
-
-	^ self allMatchesFrom: { initialState }
-]
-
 { #category : 'matching' }
-PCRE2DFAMatchEngine >> allMatchesFrom: initialStates [
+PCRE2DFAMatchEngine >> advance: states at: position into: waiting results: results [
+	"Run the states at this position until each has ended, failed or moved on."
 
-	| seen queue results key state node savedCurrent |
+	| seen state node key |
 	seen := Set new.
-	queue := initialStates asOrderedCollection.
-	results := OrderedCollection new.
-	choices := OrderedCollection new.
-	[ queue isNotEmpty ] whileTrue: [
-			workspaceLimit ifNotNil: [ queue size > workspaceLimit ifTrue: [ PCRE2MatchError signal: (PCRE2 translateErrorCode: -43) ] ].
-			state := queue removeFirst.
+	[ states isNotEmpty ] whileTrue: [
+			workspaceLimit ifNotNil: [
+				states size + waiting size > workspaceLimit ifTrue: [ PCRE2MatchError signal: (PCRE2 translateErrorCode: -43) ] ].
+			state := states removeFirst.
 			key := state dfaKey.
 			(seen includes: key) ifFalse: [
 					seen add: key.
 					state tasks
 						ifNil: [
-								(state position = subject size and: [ (self matchOptions bitAnd: PCRE2 partialHard | PCRE2 partialSoft) ~= 0 ]) ifTrue: [
-										restartStates ifNil: [ restartStates := OrderedCollection new ].
-										restartStates add: state copy ].
-								(self acceptsEndOf: state) ifTrue: [
-									(results anySatisfy: [ :previous | previous position = state position ]) ifFalse: [ results add: state ] ] ]
+								((results isEmpty or: [ results last position ~= position ]) and: [ self acceptsEndOf: state ]) ifTrue: [
+										results add: state.
+										shortest = true ifTrue: [ ^ self ] ] ]
 						ifNotNil: [
 								depthLimit ifNotNil: [
 									state pendingDepth > depthLimit ifTrue: [ PCRE2MatchError signal: 'matching depth limit exceeded' ] ].
 								steps := steps + 1.
 								steps > limit ifTrue: [ PCRE2MatchError signal: 'match limit exceeded' ].
-								savedCurrent := currentState.
-								currentState := state copy.
 								node := state pop.
-								[ state := self executeNode: node state: state ] ensure: [ currentState := savedCurrent ].
-								state ifNotNil: [ queue add: state ].
-								abortedCode ifNotNil: [ ^ #(  ) ].
-								queue addAll: choices.
-								choices removeAll ] ] ].
-	results := results sorted: [ :left :right | left position > right position ].
+								state := self executeNode: node state: state.
+								(abortedCode isNotNil or: [ partialState isNotNil ]) ifTrue: [ ^ self ].
+								state ifNotNil: [ choices addFirst: state ].
+								choices do: [ :next |
+										next position = position
+											ifTrue: [ states add: next ]
+											ifFalse: [ (waiting at: next position ifAbsentPut: [ OrderedCollection new ]) add: next ] ].
+								choices removeAll ] ] ]
+]
+
+{ #category : 'matching' }
+PCRE2DFAMatchEngine >> allMatchesFrom: initialStates [
+	"Advance all the states together, one subject position at a time, and answer the matches, longest first. When the subject ends in the middle, keep the states that had just arrived at that position: a restarted match goes on from them."
+
+	| waiting results position arrived |
+	waiting := Dictionary new.
+	initialStates do: [ :state | (waiting at: state position ifAbsentPut: [ OrderedCollection new ]) add: state ].
+	results := OrderedCollection new.
+	choices := OrderedCollection new.
+	endedAt := nil.
+	position := nil.
+	[ waiting isNotEmpty ] whileTrue: [
+			position := waiting keys min.
+			arrived := waiting removeKey: position.
+			self matchesPartially ifTrue: [ restartStates := arrived collect: [ :state | state copy ] as: Array ].
+			self advance: arrived at: position into: waiting results: results.
+			(abortedCode isNotNil or: [ partialState isNotNil ]) ifTrue: [ ^ #(  ) ].
+			(shortest = true and: [ results isNotEmpty ]) ifTrue: [ ^ results ] ].
+	(endedAt isNotNil and: [ endedAt = position and: [ results isEmpty or: [ (self matchOptions bitAnd: PCRE2 partialHard) ~= 0 ] ] ])
+		ifTrue: [
+				self endPartially: restartStates first.
+				^ #(  ) ].
+	results := results reversed.
 	"The end is asked of the longest match alone; the shorter ones come with it."
 	^ (results isNotEmpty and: [ (self matchOptions bitAnd: PCRE2 endAnchored) ~= 0 and: [ results first position ~= subject size ] ])
 		  ifTrue: [ #(  ) ]
 		  ifFalse: [ results ]
 ]
 
-{ #category : 'optimization' }
-PCRE2DFAMatchEngine >> autoPossess: repeat state: state [
+{ #category : 'matching' }
+PCRE2DFAMatchEngine >> atEnd: kind state: state if: aBlock [
+	"Whether the subject ends here as this assertion asks, and what that means for a partial match."
 
-	| link predicate literal |
-	(autoPossessEnabled = true and: [ suppressPossession ~= true and: [ repeat greedy and: [ repeat child canAutoPossess ] ] ])
-		ifFalse: [ ^ false ].
-	link := state tasks.
-	literal := repeat child literalCharacter.
-	[ link isNotNil ] whileTrue: [
-			link first maximumLength = 0 ifFalse: [
-					literal ifNil: [ ^ false ].
-					predicate := link first startPredicate.
-					predicate ifNil: [ ^ false ].
-					((PCRE2UnicodeData equivalents: literal asInteger) anySatisfy: [ :code | predicate value: (PCRE2CodeUnit fromInteger: code) ])
-						ifTrue: [ ^ false ].
-					link first minimumLength > 0 ifTrue: [ ^ true ] ].
-			link := link second ].
-	^ true
+	| saved holds hard |
+	saved := endedAt.
+	holds := aBlock value.
+	hard := (self matchOptions bitAnd: PCRE2 partialHard) ~= 0.
+	kind == #endLine ifFalse: [
+			endedAt := saved.
+			holds ifFalse: [ ^ nil ].
+			hard ifFalse: [ ^ state ].
+			self endPartially: state.
+			^ nil ].
+	holds ifFalse: [
+			"The subject ends with the first half of a line terminator, which a hard partial match takes for the whole of it."
+			(hard and: [ endedAt = state position and: [ state position < subject size ] ]) ifFalse: [ ^ nil ].
+			endedAt := state position + 1.
+			state position: state position + 1.
+			^ state ].
+	endedAt := saved.
+	(hard and: [ state position = subject size ]) ifFalse: [ ^ state ].
+	self notePartial: state.
+	^ nil
 ]
 
-{ #category : 'accessing' }
-PCRE2DFAMatchEngine >> autoPossessEnabled: boolean [
+{ #category : 'optimization' }
+PCRE2DFAMatchEngine >> autoPossess: repeat state: state [
+	"A possessive repetition hides its shorter matches, so this decides which matches are answered."
 
-	autoPossessEnabled := boolean
+	^ self canPossess: repeat state: state
 ]
 
 { #category : 'callouts' }
@@ -112,96 +133,123 @@ PCRE2DFAMatchEngine >> callout: site state: state [
 ]
 
 { #category : 'matching' }
+PCRE2DFAMatchEngine >> endPartially: state [
+	"The whole match ends here with a partial match, wherever in the pattern it is found."
+
+	super noteEndOfSubject: state
+]
+
+{ #category : 'matching' }
 PCRE2DFAMatchEngine >> executeNode: node state: state [
 
-	| result hard |
 	node dfaError = 0 ifFalse: [ PCRE2MatchError signal: (PCRE2 translateErrorCode: node dfaError) ].
-	hard := (self matchOptions bitAnd: PCRE2 partialHard) ~= 0.
-	state position = subject size ifTrue: [
-			(node isKindOf: PCRE2LookbehindNode) ifTrue: [
-					self notePartial: state.
-					hard ifTrue: [ ^ nil ] ].
-			(node isKindOf: PCRE2AssertionNode) ifTrue: [
-					(#( wordBoundary notWordBoundary ) includes: node kind) ifTrue: [ self notePartial: state ].
-					((#( endLine endSubject endBeforeFinalNewline ) includes: node kind) and: [ hard ]) ifTrue: [
-							self notePartial: state.
-							^ nil ] ] ].
-	result := node executeIn: self state: state.
-	^ result
+	^ node dfaExecuteIn: self state: state
+]
+
+{ #category : 'matching' }
+PCRE2DFAMatchEngine >> matchCall: nested state: state [
+
+	(self nestedMatchesOf: nested state: state) reverseDo: [ :result |
+		self enqueue: (state copy
+				 position: result position;
+				 yourself) ].
+	^ nil
 ]
 
 { #category : 'matching' }
 PCRE2DFAMatchEngine >> matchNode: node state: state propagate: mode [
-	"An atomic or possessive group takes its longest match, whatever the options ask of the whole match."
+	"A group matched on its own takes its longest match. One the subject ends in ends the whole match."
 
-	| savedChoices savedOptions savedShortest nested results savedRestart nestedRestart |
-	mode = #atomic ifFalse: [ mode = #possess ifFalse: [ ^ super matchNode: node state: state propagate: mode ] ].
-	savedChoices := choices.
-	savedOptions := matchOptions.
-	savedShortest := shortest.
-	savedRestart := restartStates.
-	restartStates := nil.
-	shortest := false.
-	matchOptions := self nestedOptions.
+	| nested results |
 	nested := state copy
 		          tasks: nil;
 		          alternations: nil;
-		          push: node.
-	[
-		results := self allMatches: nested.
-		nestedRestart := restartStates ] ensure: [
-			choices := savedChoices.
-			matchOptions := savedOptions.
-			shortest := savedShortest.
-			restartStates := savedRestart ].
-	nestedRestart ifNotNil: [
-			restartStates ifNil: [ restartStates := OrderedCollection new ].
-			(mode = #possess or: [ node isKindOf: PCRE2RepeatNode ])
-				ifTrue: [
-						nestedRestart do: [ :continuation |
-								continuation appendTasks: state tasks.
-								restartStates add: continuation ] ]
-				ifFalse: [
-						((nestedRestart anySatisfy: [ :continuation | continuation tasks isNotNil ]) and: [ currentState isNotNil ]) ifTrue: [
-							restartStates add: (currentState copy position: subject size) ] ] ].
+		          push: node;
+		          yourself.
+	results := self nestedMatchesOf: nested state: state.
 	^ results ifNotEmpty: [ results first ] ifEmpty: [ nil ]
 ]
 
 { #category : 'matching' }
-PCRE2DFAMatchEngine >> notePartial: state [
+PCRE2DFAMatchEngine >> matchesPartially [
 
-	| continuation |
-	super notePartial: state.
-	(partialState isNil or: [ currentState isNil ]) ifTrue: [ ^ self ].
-	continuation := ((currentState tasks first isKindOf: PCRE2GraphemeNode) and: [ state position > currentState position ])
-		                ifTrue: [ state copy ]
-		                ifFalse: [ currentState copy ].
-	restartStates ifNil: [ restartStates := OrderedCollection new ].
-	(restartStates anySatisfy: [ :previous |
-			 previous dfaKey = continuation dfaKey or: [
-					 previous tasks isNotNil and: [
-						 (previous tasks first isKindOf: PCRE2LookbehindNode) and: [ previous tasks second == continuation tasks ] ] ] ]) ifFalse: [
-		restartStates add: continuation ]
+	^ (self matchOptions bitAnd: PCRE2 partialHard | PCRE2 partialSoft) ~= 0
+]
+
+{ #category : 'matching' }
+PCRE2DFAMatchEngine >> nestedMatchesOf: nested state: state [
+	"All the matches of a state run on its own. The anchoring, the shortest match and the refusal of an empty match are about the whole match only."
+
+	| savedChoices savedOptions savedShortest savedRestart savedEnclosing savedEnd |
+	savedChoices := choices.
+	savedEnclosing := enclosingTasks.
+	enclosingTasks := {
+		                  state tasks.
+		                  savedEnclosing }.
+	savedOptions := matchOptions.
+	savedShortest := shortest.
+	savedRestart := restartStates.
+	savedEnd := endedAt.
+	shortest := false.
+	matchOptions := self nestedOptions.
+	^ [ self allMatchesFrom: { nested } ] ensure: [
+			  choices := savedChoices.
+			  enclosingTasks := savedEnclosing.
+			  matchOptions := savedOptions.
+			  shortest := savedShortest.
+			  restartStates := savedRestart.
+			  endedAt := savedEnd ]
+]
+
+{ #category : 'matching' }
+PCRE2DFAMatchEngine >> noteEndOfSubject: state [
+	"More text could let this state go on. That matters only once no state is left to go further."
+
+	self matchesPartially ifTrue: [ endedAt := (endedAt ifNil: [ 0 ]) max: state position ]
+]
+
+{ #category : 'matching' }
+PCRE2DFAMatchEngine >> noteUnfinished: state [
+
+	(self matchOptions bitAnd: PCRE2 partialHard) ~= 0 ifTrue: [ self notePartial: state ]
+]
+
+{ #category : 'optimization' }
+PCRE2DFAMatchEngine >> possessGroup: node optional: optional state: state [
+	"Match the group again and again, its longest match each time, until it fails or takes nothing."
+
+	| turn next matched |
+	turn := state.
+	matched := optional.
+	[
+		next := self matchNode: node state: turn propagate: #possess.
+		partialState ifNotNil: [ ^ nil ].
+		next isNotNil and: [
+				matched := true.
+				next position > turn position ] ] whileTrue: [
+			turn := state copy
+				        position: next position;
+				        yourself ].
+	^ matched ifTrue: [ turn ]
 ]
 
 { #category : 'optimization' }
 PCRE2DFAMatchEngine >> possessRepeat: node state: state [
 
-	| saved result |
-	saved := suppressPossession.
-	suppressPossession := true.
-	[ result := self matchNode: node state: state propagate: #possess ] ensure: [ suppressPossession := saved ].
-	result ifNil: [ ^ nil ].
-	result
-		tasks: state tasks;
-		alternations: state alternations.
-	^ result
+	^ state push: (PCRE2PossessiveRepeatFrame new repeat: node count: 0)
 ]
 
-{ #category : 'as yet unclassified' }
-PCRE2DFAMatchEngine >> restartStates [
+{ #category : 'optimization' }
+PCRE2DFAMatchEngine >> readsGroupEnds [
 
-	^ (restartStates ifNil: [ #(  ) ]) collect: [ :state | state copy restartAfter: subject size ]
+	^ possession isNotNil
+]
+
+{ #category : 'accessing' }
+PCRE2DFAMatchEngine >> restartStates [
+	"The states a restarted match goes on from."
+
+	^ restartStates
 ]
 
 { #category : 'optimization' }

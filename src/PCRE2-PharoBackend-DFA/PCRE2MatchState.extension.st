@@ -15,17 +15,17 @@ PCRE2MatchState >> dfaKey [
 ]
 
 { #category : '*PCRE2-PharoBackend-DFA' }
-PCRE2MatchState >> restartAfter: size [
+PCRE2MatchState >> moveTo: newPosition [
+	"Carry this state over to another subject, which goes on from where this one stopped."
 
-	| nodes link |
+	| nodes link distance |
+	distance := position - newPosition.
 	nodes := OrderedCollection new.
 	link := tasks.
 	[ link isNotNil ] whileTrue: [
-			nodes add: ((link first isKindOf: PCRE2RepeatFrame)
-					 ifTrue: [ link first copy previousPosition: (link first previousPosition ifNotNil: [ :offset | offset - size ]) ]
-					 ifFalse: [ link first ]).
+			nodes add: (link first movedBack: distance).
 			link := link second ].
 	self tasks: nil.
 	nodes reverseDo: [ :node | self push: node ].
-	position := 0
+	position := newPosition
 ]

@@ -46,6 +46,12 @@ PCRE2CaptureEndNode >> maximumLength [
 	^ 0
 ]
 
+{ #category : 'optimization' }
+PCRE2CaptureEndNode >> possessionIn: analysis [
+
+	^ analysis atCaptureEnd
+]
+
 { #category : 'diagnostics' }
 PCRE2CaptureEndNode >> runtimeStorageSize [
 

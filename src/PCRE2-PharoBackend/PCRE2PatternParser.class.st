@@ -21,7 +21,6 @@ Class {
 		'bsr',
 		'extraOptions',
 		'calloutSites',
-		'itemLengths',
 		'codeUnitWidth',
 		'patternOffsets',
 		'compiledOptions',
@@ -37,7 +36,12 @@ Class {
 		'utsNestedClassClosed',
 		'backreferences',
 		'hadPruneOrSkip',
-		'startLine'
+		'startLine',
+		'openCallout',
+		'followsWrittenCallout',
+		'callsSubroutines',
+		'callsWholePattern',
+		'namesLineEnd'
 	],
 	#category : 'PCRE2-PharoBackend',
 	#package : 'PCRE2-PharoBackend'
@@ -52,6 +56,25 @@ PCRE2PatternParser class >> limitDirectives [
 			  ('LIMIT_DEPTH' -> #depth).
 			  ('LIMIT_RECURSION' -> #depth).
 			  ('LIMIT_HEAP' -> #heap) }
+]
+
+{ #category : 'callouts' }
+PCRE2PatternParser >> addWrittenCallout: node to: nodes [
+	"A written callout takes the place of an automatic one that stops where it does."
+
+	(self hasAutomaticCallouts and: [ self endsWithAutomaticCallout: nodes ]) ifTrue: [
+			nodes removeLast.
+			calloutSites removeLast ].
+	openCallout := node site.
+	followsWrittenCallout := true.
+	calloutSites add: openCallout.
+	nodes add: node
+]
+
+{ #category : 'accessing' }
+PCRE2PatternParser >> allowsLookaroundResets [
+
+	^ (extraOptions bitAnd: PCRE2 extraAllowLookaroundBsk) ~= 0
 ]
 
 { #category : 'parsing - escapes' }
@@ -177,6 +200,32 @@ PCRE2PatternParser >> backreferenceMap [
 	^ map
 ]
 
+{ #category : 'callouts' }
+PCRE2PatternParser >> beginItemIn: nodes at: index [
+	"An item of the pattern starts at index. The callout before it learns how long the item it precedes is, and PCRE2_AUTO_CALLOUT puts a callout here. The item right after a written callout is passed over, since it is the one that callout precedes."
+
+	| offset |
+	followsWrittenCallout ifTrue: [
+			followsWrittenCallout := false.
+			^ self ].
+	(openCallout isNil and: [ self hasAutomaticCallouts not ]) ifTrue: [ ^ self ].
+	offset := self codeUnitOffsetAt: index.
+	openCallout ifNotNil: [ openCallout nextItemLength: offset - openCallout patternPosition ].
+	self hasAutomaticCallouts ifFalse: [
+			openCallout := nil.
+			^ self ].
+	(self endsWithAutomaticCallout: nodes) ifTrue: [
+			openCallout patternPosition: offset.
+			^ self ].
+	openCallout := self
+		               newCallout: PCRE2 automaticCalloutNumber
+		               string: nil
+		               stringStart: nil
+		               position: index.
+	calloutSites add: openCallout.
+	nodes add: (PCRE2CalloutNode new site: openCallout)
+]
+
 { #category : 'scanning' }
 PCRE2PatternParser >> bracedNumberInBase: base invalidCode: errorCode [
 
@@ -288,8 +337,9 @@ PCRE2PatternParser >> byteTestFor: kind [
 
 { #category : 'callouts' }
 PCRE2PatternParser >> calloutSites [
+	"PCRE2 compiles a repeated group as several copies, and enumerates the callouts of each."
 
-	^ calloutSites asArray
+	^ Array streamContents: [ :stream | self writeSites: calloutSites on: stream ]
 ]
 
 { #category : 'callouts' }
@@ -374,7 +424,7 @@ PCRE2PatternParser >> classElementAsRangeEnd: isRangeEnd [
 			(closing > 0 and: [ (self firstClosingBracketFrom: position + 1) = (closing + 1) ]) ifTrue: [
 					property := pattern copyFrom: position + 1 to: closing - 1.
 					position := closing + 2.
-					^ self classNodeFor: (self propertyPredicate: property) ] ].
+					^ self posixClassNode: property ] ].
 	(character = $[ and: [ (options bitAnd: PCRE2 altExtendedClass) ~= 0 ]) ifTrue: [
 			nested := self utsClass.
 			utsNestedClassClosed := true.
@@ -428,13 +478,29 @@ PCRE2PatternParser >> classIntersection [
 ]
 
 { #category : 'parsing - classes' }
-PCRE2PatternParser >> classNodeFor: aPredicate [
+PCRE2PatternParser >> classNodeFor: aPredicate kind: aCharacterKind [
 	"A class carries a table of the codes under 256 it accepts, since it is asked once for every character of a subject."
 
 	| node |
-	node := PCRE2CharacterNode new predicate: aPredicate.
+	node := PCRE2CharacterNode new
+		        predicate: aPredicate;
+		        kind: aCharacterKind.
 	node tabulate.
 	^ node
+]
+
+{ #category : 'parsing - classes' }
+PCRE2PatternParser >> classNodeOf: members negated: negated [
+
+	| tests predicate |
+	tests := members collect: [ :member | member predicate ] as: Array.
+	"Both sides below are booleans, so identity settles the negation without a send."
+	predicate := [ :candidate | (tests anySatisfy: [ :test | test value: candidate ]) ~~ negated ].
+	^ self classNodeFor: predicate kind: (PCRE2CharacterKind
+			   classOf: (members collect: [ :member | member characterKind ] as: Array)
+			   negated: negated
+			   predicate: predicate
+			   narrow: (codeUnitWidth = 8 and: [ (options bitAnd: PCRE2 utf) = 0 ]))
 ]
 
 { #category : 'parsing - classes' }
@@ -564,11 +630,13 @@ PCRE2PatternParser >> conditionalRestoring: savedOptions [
 	prefix := OrderedCollection new.
 	(self peek = $? or: [ self peek = $* ])
 		ifTrue: [
+				self beginItemIn: prefix at: position - 1.
 				assertion := self conditionalAssertionAllowingCallout: true.
 				(assertion isKindOf: PCRE2CalloutNode) ifTrue: [
-						prefix add: assertion.
+						self addWrittenCallout: assertion to: prefix.
 						self skipIgnored.
 						self peek = $( ifFalse: [ self syntaxErrorCode: 128 ].
+						self beginItemIn: prefix at: position.
 						self next.
 						assertion := self conditionalAssertionAllowingCallout: false ].
 				self validateLookaroundResetsIn: assertion active: true.
@@ -681,6 +749,17 @@ PCRE2PatternParser >> decimal [
 	^ value
 ]
 
+{ #category : 'parsing - classes' }
+PCRE2PatternParser >> emptyClassNegated: negated [
+	"Under PCRE2_ALLOW_EMPTY_CLASS, [] matches nothing and [^] any character."
+
+	| predicate |
+	predicate := [ :candidate | negated ].
+	^ PCRE2CharacterNode new
+		  predicate: predicate;
+		  kind: (PCRE2CharacterKind property: 'any' caseless: false negated: negated not predicate: predicate)
+]
+
 { #category : 'parsing - assertions' }
 PCRE2PatternParser >> endBeforeFinalNewlinePredicate [
 	"\Z, and $ outside multiline mode: the end of the subject, or just before the line terminator that ends it."
@@ -751,6 +830,15 @@ PCRE2PatternParser >> endOfSubjectPredicate [
 		  held ]
 ]
 
+{ #category : 'callouts' }
+PCRE2PatternParser >> endsWithAutomaticCallout: nodes [
+	"Whether nothing follows the last automatic callout yet. PCRE2 takes a written (?C255) for one."
+
+	openCallout ifNil: [ ^ false ].
+	nodes ifEmpty: [ ^ false ].
+	^ openCallout isAutomatic and: [ (nodes last isKindOf: PCRE2CalloutNode) and: [ nodes last site == openCallout ] ]
+]
+
 { #category : 'parsing - escapes' }
 PCRE2PatternParser >> escapeInClass: inClass [
 
@@ -766,6 +854,26 @@ PCRE2PatternParser >> escapeInClass: inClass [
 				  self literal: (self atEnd
 						   ifTrue: [ $\ ]
 						   ifFalse: [ self next ]) ]
+]
+
+{ #category : 'parsing - classes' }
+PCRE2PatternParser >> escapeNodeFor: character [
+
+	| predicate |
+	predicate := self predicateFor: character.
+	^ self classNodeFor: predicate kind: (PCRE2CharacterKind escape: character unicode: (self escapeUsesUnicode: character) predicate: predicate)
+]
+
+{ #category : 'parsing - classes' }
+PCRE2PatternParser >> escapeUsesUnicode: character [
+	"Whether \d, \s or \w, or the negation, reads the Unicode properties."
+
+	| kind |
+	(options bitAnd: PCRE2 ucp) = 0 ifTrue: [ ^ false ].
+	kind := character asLowercase.
+	^ ((kind = $d and: [ (extraOptions bitAnd: PCRE2 extraAsciiBsd) ~= 0 ]) or: [
+			   (kind = $s and: [ (extraOptions bitAnd: PCRE2 extraAsciiBss) ~= 0 ]) or: [
+				   kind = $w and: [ (extraOptions bitAnd: PCRE2 extraAsciiBsw) ~= 0 ] ] ]) not
 ]
 
 { #category : 'scanning' }
@@ -805,17 +913,23 @@ PCRE2PatternParser >> explicitCallout [
 						self syntaxErrorCode: 182 ] ].
 	self peek = $) ifFalse: [ self syntaxErrorCode: 139 ].
 	self next.
-	^ self
-		  newCallout: number
-		  string: text
-		  stringStart: start
-		  position: position
+	^ PCRE2CalloutNode new site: (self
+			   newCallout: number
+			   string: text
+			   stringStart: start
+			   position: position)
 ]
 
 { #category : 'parsing - classes' }
 PCRE2PatternParser >> extendedClass [
 
 	^ self withExtendedClassDo: [ self parseExtendedClass ]
+]
+
+{ #category : 'parsing - classes' }
+PCRE2PatternParser >> extendedClassNodeFor: aPredicate [
+
+	^ self classNodeFor: aPredicate kind: (PCRE2CharacterKind extendedClass: aPredicate)
 ]
 
 { #category : 'parsing' }
@@ -963,12 +1077,20 @@ PCRE2PatternParser >> groupBodyRestoring: savedOptions [
 			options := savedOptions first.
 			extraOptions := savedOptions second ].
 	^ body
+		  bracket;
+		  yourself
 ]
 
 { #category : 'accessing' }
 PCRE2PatternParser >> groups [
 
 	^ groups
+]
+
+{ #category : 'callouts' }
+PCRE2PatternParser >> hasAutomaticCallouts [
+
+	^ (options bitAnd: PCRE2 autoCallout) ~= 0
 ]
 
 { #category : 'validation' }
@@ -1102,6 +1224,15 @@ PCRE2PatternParser >> isCaptureNameCharacter: character [
 				  ifFalse: [ character asInteger < 128 and: [ character isAlphaNumeric ] ] ]
 ]
 
+{ #category : 'callouts' }
+PCRE2PatternParser >> isNothing: node after: settings [
+	"Whether an inline option setting changed nothing, so that the automatic callout before it moves on to the next item."
+
+	^ self hasAutomaticCallouts and: [
+			  node class == PCRE2SequenceNode and: [
+				  node children isEmpty and: [ settings first = options and: [ settings second = extraOptions ] ] ] ]
+]
+
 { #category : 'validation' }
 PCRE2PatternParser >> isRecursiveLength: node visiting: active [
 
@@ -1123,6 +1254,7 @@ PCRE2PatternParser >> isRecursiveLength: node visiting: active [
 PCRE2PatternParser >> literal: character [
 
 	| caseless unicode caseOptions |
+	self noteLineEnd: character.
 	caseless := (options bitAnd: PCRE2 caseless) ~= 0.
 	caseOptions := extraOptions.
 	unicode := (options bitAnd: PCRE2 utf | PCRE2 ucp) ~= 0.
@@ -1156,6 +1288,19 @@ PCRE2PatternParser >> literalCodePoint: code [
 		 (code between: 16rD800 and: 16rDFFF) and: [ (extraOptions bitAnd: PCRE2 extraAllowSurrogateEscapes) = 0 ] ]) ifTrue: [
 		self syntaxErrorCode: 173 ].
 	^ self literal: (PCRE2CodeUnit fromInteger: code)
+]
+
+{ #category : 'parsing' }
+PCRE2PatternParser >> literalSequence [
+	"The whole pattern under PCRE2_LITERAL, where each character is an item."
+
+	| nodes |
+	nodes := OrderedCollection new.
+	[ self atEnd ] whileFalse: [
+			self beginItemIn: nodes at: position.
+			nodes add: (self literal: self next) ].
+	self beginItemIn: nodes at: position.
+	^ PCRE2SequenceNode new children: nodes asArray
 ]
 
 { #category : 'parsing - groups' }
@@ -1307,6 +1452,13 @@ PCRE2PatternParser >> names [
 ]
 
 { #category : 'accessing' }
+PCRE2PatternParser >> namesLineEnd [
+	"Whether the pattern asks for a CR or an LF by itself."
+
+	^ namesLineEnd = true
+]
+
+{ #category : 'accessing' }
 PCRE2PatternParser >> nestLimit: anInteger [
 
 	nestLimit := anInteger
@@ -1315,17 +1467,13 @@ PCRE2PatternParser >> nestLimit: anInteger [
 { #category : 'callouts' }
 PCRE2PatternParser >> newCallout: number string: text stringStart: textStart position: index [
 
-	| site offset |
-	offset := self codeUnitOffsetAt: index.
-	site := PCRE2CalloutSite new
-		        number: number
-		        position: offset
-		        nextLength: 0
-		        string: text
-		        offset: (textStart ifNil: [ 0 ] ifNotNil: [ self codeUnitOffsetAt: textStart ])
-		        length: (text ifNil: [ 0 ] ifNotNil: [ self calloutStringSize: text ]).
-	calloutSites add: site.
-	^ PCRE2CalloutNode new site: site
+	^ PCRE2CalloutSite new
+		  number: number
+		  position: (self codeUnitOffsetAt: index)
+		  nextLength: 0
+		  string: text
+		  offset: (textStart ifNil: [ 0 ] ifNotNil: [ self codeUnitOffsetAt: textStart ])
+		  length: (text ifNil: [ 0 ] ifNotNil: [ self calloutStringSize: text ])
 ]
 
 { #category : 'configuration' }
@@ -1357,6 +1505,12 @@ PCRE2PatternParser >> noteBackreference: reference [
 
 	backreferences add: reference.
 	^ reference
+]
+
+{ #category : 'parsing - escapes' }
+PCRE2PatternParser >> noteLineEnd: aCharacter [
+
+	(#( 10 13 ) includes: aCharacter asInteger) ifTrue: [ namesLineEnd := true ]
 ]
 
 { #category : 'parsing - optimization' }
@@ -1424,7 +1578,6 @@ PCRE2PatternParser >> parse [
 	references do: #value.
 	self validateLookbehinds.
 	self validateLookaroundResetsIn: result active: false.
-	calloutSites do: [ :site | site nextItemLength: (itemLengths at: site patternPosition ifAbsent: [ 0 ]) ].
 	^ result
 ]
 
@@ -1458,19 +1611,22 @@ PCRE2PatternParser >> parse: preparedInput options: compileOptions [
 	nestLimit ifNil: [ nestLimit := 250 ].
 	lookbehindLimit ifNil: [ lookbehindLimit := 255 ].
 	calloutSites := OrderedCollection new.
-	itemLengths := Dictionary new.
+	followsWrittenCallout := false.
 	references := OrderedCollection new.
 	referenceOffsets := Dictionary new.
 	lookbehindPositions := IdentityDictionary new.
 	backreferences := OrderedCollection new.
 	hadPruneOrSkip := false.
 	branchResetUsed := false.
+	callsSubroutines := false.
+	callsWholePattern := false.
+	namesLineEnd := false.
 	requiresPreviousCharacter := false.
 	extendedClassDepth := 0.
 	lookbehinds := OrderedCollection new.
 	prefix := self extraMatchingBoundary: true.
 	tree := (options bitAnd: PCRE2 literal) ~= 0
-		        ifTrue: [ PCRE2SequenceNode new children: (pattern collect: [ :character | self literal: character ] as: Array) ]
+		        ifTrue: [ self literalSequence ]
 		        ifFalse: [ self parse ].
 	result := prefix ifNil: [ tree ] ifNotNil: [
 			          PCRE2SequenceNode new children: {
@@ -1484,7 +1640,7 @@ PCRE2PatternParser >> parse: preparedInput options: compileOptions [
 { #category : 'parsing - classes' }
 PCRE2PatternParser >> parseCharacterClass [
 
-	| negative predicates first node end caseless closing tests |
+	| negative members first node end closing named |
 	(pattern findString: '[:<:]]' startingAt: position) = position ifTrue: [
 			position := position + 6.
 			^ self posixWordBoundary: true ].
@@ -1504,18 +1660,19 @@ PCRE2PatternParser >> parseCharacterClass [
 	(options bitAnd: PCRE2 altExtendedClass) ~= 0 ifTrue: [ ^ self utsClass ].
 	self skipClassIgnored.
 	negative := self peek = $^.
+	named := namesLineEnd.
 	negative ifTrue: [ position := position + 1 ].
 	((options bitAnd: PCRE2 allowEmptyClass) ~= 0 and: [ self peek = $] ]) ifTrue: [
 			self next.
-			^ PCRE2CharacterNode new predicate: [ :candidate | negative ] ].
-	predicates := OrderedCollection new.
+			^ self emptyClassNegated: negative ].
+	members := OrderedCollection new.
 	first := true.
 	self skipClassIgnored.
 	[ self atEnd not and: [ self peek ~= $] or: [ first ] ] ] whileTrue: [
 			node := self classElement.
 			(node isKindOf: PCRE2QuotedSequenceNode) ifTrue: [
 					node children ifEmpty: [ self syntaxErrorCode: 106 ].
-					node children allButLast do: [ :quoted | predicates add: quoted predicate ].
+					node children allButLast do: [ :quoted | members add: quoted ].
 					node := node children last ].
 			(node isKindOf: PCRE2CharacterNode) ifFalse: [ self syntaxErrorCode: 107 ].
 			self skipClassIgnored.
@@ -1525,28 +1682,27 @@ PCRE2PatternParser >> parseCharacterClass [
 						self skipClassIgnored.
 						self peek = $]
 							ifTrue: [
-									predicates
-										add: node predicate;
-										add: (self literal: $-) predicate ]
+									members
+										add: node;
+										add: (self literal: $-) ]
 							ifFalse: [
 									node character ifNil: [ self syntaxErrorCode: 150 ].
 									end := self classElementAsRangeEnd: true.
 									(end isKindOf: PCRE2QuotedSequenceNode) ifTrue: [
 											end children ifEmpty: [ self syntaxErrorCode: 106 ].
-											end children allButFirst do: [ :quoted | predicates add: quoted predicate ].
+											end children allButFirst do: [ :quoted | members add: quoted ].
 											end := end children first ].
 									(end isKindOf: PCRE2CharacterNode) ifFalse: [ self syntaxErrorCode: 150 ].
 									(node character isNil or: [ end character isNil ]) ifTrue: [ self syntaxErrorCode: 150 ].
 									node character > end character ifTrue: [ self syntaxErrorCode: 108 ].
-									caseless := (options bitAnd: PCRE2 caseless) ~= 0.
-									predicates add: (self rangeFrom: node character to: end character caseless: caseless) ] ]
-				ifFalse: [ predicates add: node predicate ].
+									members add: (self rangeNodeFrom: node character to: end character) ] ]
+				ifFalse: [ members add: node ].
 			first := false.
 			self skipClassIgnored ].
 	self expect: $] errorCode: 106.
-	tests := predicates asArray.
-	"Both sides below are booleans, so identity settles the negation without a send."
-	^ self classNodeFor: [ :candidate | (tests anySatisfy: [ :test | test value: candidate ]) ~~ negative ]
+	"PCRE2 does not count the character of a class such as [^\n]."
+	(negative and: [ members size = 1 and: [ members first character isNotNil ] ]) ifTrue: [ namesLineEnd := named ].
+	^ self classNodeOf: members negated: negative
 ]
 
 { #category : 'parsing - escapes' }
@@ -1555,7 +1711,7 @@ PCRE2PatternParser >> parseEscapeInClass: inClass [
 	| character reference start nodes property predicate code |
 	self atEnd ifTrue: [ self syntaxErrorCode: 101 ].
 	character := self next.
-	('dDsSwWhHvV' includes: character) ifTrue: [ ^ self classNodeFor: (self predicateFor: character) ].
+	('dDsSwWhHvV' includes: character) ifTrue: [ ^ self escapeNodeFor: character ].
 	character = $C ifTrue: [
 			inClass ifTrue: [ self syntaxErrorCode: 107 ].
 			(options bitAnd: PCRE2 neverBackslashC) ~= 0 ifTrue: [ self syntaxError: 'using \C is disabled by the application' ].
@@ -1631,8 +1787,7 @@ PCRE2PatternParser >> parseEscapeInClass: inClass [
 				             do: [ :error |
 						             PCRE2UnicodeData hasProperties ifFalse: [ error pass ].
 						             self syntaxErrorCode: 147 ].
-			character = $P ifTrue: [ ^ self classNodeFor: [ :candidate | (predicate value: candidate) not ] ].
-			^ self classNodeFor: predicate ].
+			^ self propertyNodeFor: property negated: character = $P predicate: predicate ].
 	(character between: $1 and: $9) ifTrue: [ ^ self numericEscapeInClass: inClass ].
 	character = $0 ifTrue: [
 			position := position - 1.
@@ -1646,6 +1801,7 @@ PCRE2PatternParser >> parseEscapeInClass: inClass [
 			^ PCRE2GraphemeNode new ].
 	character = $E ifTrue: [ ^ PCRE2SequenceNode new children: #(  ) ].
 	character = $Q ifTrue: [
+			inClass ifFalse: [ ^ self quotedSequence ].
 			start := position.
 			[ self atEnd not and: [ (self peek = $\ and: [ position < pattern size and: [ (pattern at: position + 1) = $E ] ]) not ] ]
 				whileTrue: [ position := position + 1 ].
@@ -1672,7 +1828,7 @@ PCRE2PatternParser >> parseExtendedClass [
 		self next ] ensure: [
 			options := savedOptions.
 			extraOptions := savedExtraOptions ].
-	^ self classNodeFor: predicate
+	^ self extendedClassNodeFor: predicate
 ]
 
 { #category : 'parsing - classes' }
@@ -1686,7 +1842,7 @@ PCRE2PatternParser >> parseUTSClass [
 			self skipClassIgnored ].
 	((options bitAnd: PCRE2 allowEmptyClass) ~= 0 and: [ self peek = $] ]) ifTrue: [
 			self next.
-			^ PCRE2CharacterNode new predicate: [ :candidate | negative ] ].
+			^ self emptyClassNegated: negative ].
 	left := self utsSegmentAllowingClosingLiteral: true.
 	self skipClassIgnored.
 	[ self utsOperator isNotNil ] whileTrue: [
@@ -1701,7 +1857,7 @@ PCRE2PatternParser >> parseUTSClass [
 					         ifFalse: [ operator ]).
 			self skipClassIgnored ].
 	self expect: $] errorCode: self unterminatedUTSClassCode.
-	^ self classNodeFor: [ :candidate | (left value: candidate) ~= negative ]
+	^ self extendedClassNodeFor: [ :candidate | (left value: candidate) ~= negative ]
 ]
 
 { #category : 'validation' }
@@ -1738,21 +1894,31 @@ PCRE2PatternParser >> peek [
 	^ self atEnd ifFalse: [ pattern at: position ]
 ]
 
-{ #category : 'parsing' }
-PCRE2PatternParser >> piece [
+{ #category : 'parsing - classes' }
+PCRE2PatternParser >> posixClassNode: property [
 
-	| start node |
-	start := position.
-	node := self quantifiedAtom.
-	itemLengths at: (self codeUnitOffsetAt: start) put: (self codeUnitOffsetAt: position) - (self codeUnitOffsetAt: start).
-	^ node
+	| predicate name |
+	predicate := self propertyPredicate: property.
+	name := property copyWithout: $^.
+	^ self classNodeFor: predicate kind: (PCRE2CharacterKind
+			   posixClass: predicate
+			   negated: property first = $^
+			   usesProperties: ((self posixUsesUnicode: name) and: [ (#( 'ascii' 'blank' ) includes: name) not ]))
+]
+
+{ #category : 'parsing - classes' }
+PCRE2PatternParser >> posixUsesUnicode: name [
+
+	(options bitAnd: PCRE2 ucp) = 0 ifTrue: [ ^ false ].
+	(extraOptions bitAnd: PCRE2 extraAsciiPosix) ~= 0 ifTrue: [ ^ false ].
+	^ (#( 'digit' 'xdigit' ) includes: name) not or: [ (extraOptions bitAnd: PCRE2 extraAsciiDigit) = 0 ]
 ]
 
 { #category : 'parsing - classes' }
 PCRE2PatternParser >> posixWordBoundary: beginning [
 
 	| word assertion |
-	word := self classNodeFor: (self predicateFor: $w).
+	word := self escapeNodeFor: $w.
 	assertion := beginning
 		             ifTrue: [
 				             PCRE2LookaheadNode new
@@ -1764,15 +1930,20 @@ PCRE2PatternParser >> posixWordBoundary: beginning [
 			  assertion }
 ]
 
+{ #category : 'accessing' }
+PCRE2PatternParser >> possession [
+	"What tells which repetitions PCRE2 makes possessive, or nil when the pattern was compiled to leave them alone."
+
+	(compiledOptions bitAnd: PCRE2 noAutoPossess) ~= 0 ifTrue: [ ^ nil ].
+	^ PCRE2PossessionAnalysis new callsSubroutines: callsSubroutines = true wholePattern: callsWholePattern = true
+]
+
 { #category : 'parsing - classes' }
 PCRE2PatternParser >> predicateFor: character [
 
 	| predicate unicode kind |
-	unicode := (options bitAnd: PCRE2 ucp) ~= 0.
+	unicode := self escapeUsesUnicode: character.
 	kind := character asLowercase.
-	((kind = $d and: [ (extraOptions bitAnd: PCRE2 extraAsciiBsd) ~= 0 ]) or: [
-			 (kind = $s and: [ (extraOptions bitAnd: PCRE2 extraAsciiBss) ~= 0 ]) or: [
-				 kind = $w and: [ (extraOptions bitAnd: PCRE2 extraAsciiBsw) ~= 0 ] ] ]) ifTrue: [ unicode := false ].
 	kind = $d ifTrue: [
 			predicate := unicode
 				             ifTrue: [ [ :candidate | PCRE2UnicodeData category: #nd includes: candidate asInteger ] ]
@@ -1798,24 +1969,39 @@ PCRE2PatternParser >> predicateFor: character [
 ]
 
 { #category : 'parsing - classes' }
+PCRE2PatternParser >> propertyNodeFor: property negated: negated predicate: aPredicate [
+
+	| predicate |
+	predicate := negated
+		             ifTrue: [ [ :candidate | (aPredicate value: candidate) not ] ]
+		             ifFalse: [ aPredicate ].
+	^ self classNodeFor: predicate kind: (PCRE2CharacterKind
+			   property: property
+			   caseless: (options bitAnd: PCRE2 caseless) ~= 0
+			   negated: negated
+			   predicate: predicate)
+]
+
+{ #category : 'parsing - classes' }
 PCRE2PatternParser >> propertyPredicate: property [
 
-	| unicode name |
-	unicode := (options bitAnd: PCRE2 ucp) ~= 0.
+	| name |
 	name := property first = $^
 		        ifTrue: [ property allButFirst ]
 		        ifFalse: [ property ].
 	(#( 'alnum' 'alpha' 'ascii' 'blank' 'cntrl' 'digit' 'graph' 'lower' 'print' 'punct' 'space' 'upper' 'word' 'xdigit' ) includes:
 		 name) ifFalse: [ self syntaxError: 'unknown POSIX class name' ].
-	((extraOptions bitAnd: PCRE2 extraAsciiPosix) ~= 0 or: [
-		 (extraOptions bitAnd: PCRE2 extraAsciiDigit) ~= 0 and: [ #( 'digit' 'xdigit' ) includes: name ] ]) ifTrue: [ unicode := false ].
-	^ PCRE2UnicodeData posixPredicate: property unicode: unicode caseless: (options bitAnd: PCRE2 caseless) ~= 0
+	^ PCRE2UnicodeData
+		  posixPredicate: property
+		  unicode: (self posixUsesUnicode: name)
+		  caseless: (options bitAnd: PCRE2 caseless) ~= 0
 ]
 
-{ #category : 'parsing' }
+{ #category : 'parsing - classes' }
 PCRE2PatternParser >> quantifiedAtom [
 
-	| node minimum maximum greedy repeat quantifier bounds lazy |
+	| node minimum maximum greedy repeat quantifier bounds lazy earlierCallouts |
+	earlierCallouts := calloutSites size.
 	node := self atom.
 	self skipIgnored.
 	quantifier := self peek.
@@ -1843,10 +2029,11 @@ PCRE2PatternParser >> quantifiedAtom [
 			greedy := greedy not.
 			position := position + 1 ].
 	repeat := node repeatMinimum: minimum maximum: maximum greedy: greedy.
+	self repeatCalloutsAfter: earlierCallouts copies: repeat compiledCopies.
 	self peek = $+ ifTrue: [
 			position := position + 1.
 			lazy ifTrue: [ self syntaxError: 'quantifier does not follow a repeatable item' ].
-			repeat greedy: true.
+			repeat beginPossessive.
 			^ PCRE2AtomicNode new
 				  child: repeat;
 				  possessive: true ].
@@ -1887,6 +2074,19 @@ PCRE2PatternParser >> quantifierBounds [
 		  maximum }
 ]
 
+{ #category : 'parsing - escapes' }
+PCRE2PatternParser >> quotedSequence [
+	"The literals up to \E, each an item of its own."
+
+	| nodes |
+	nodes := OrderedCollection new.
+	[ self atEnd or: [ self peek = $\ and: [ position < pattern size and: [ (pattern at: position + 1) = $E ] ] ] ] whileFalse: [
+			nodes ifNotEmpty: [ self beginItemIn: nodes at: position ].
+			nodes add: (self literal: self next) ].
+	self atEnd ifFalse: [ position := position + 2 ].
+	^ PCRE2QuotedSequenceNode new children: nodes asArray
+]
+
 { #category : 'parsing - classes' }
 PCRE2PatternParser >> rangeFrom: low to: high caseless: caseless [
 
@@ -1902,6 +2102,27 @@ PCRE2PatternParser >> rangeFrom: low to: high caseless: caseless [
 							  to: high asInteger
 							  unicode: unicode
 							  extraOptions: caseOptions ] ] ]
+]
+
+{ #category : 'parsing - classes' }
+PCRE2PatternParser >> rangeNodeFrom: low to: high [
+
+	| predicate caseless wide |
+	caseless := (options bitAnd: PCRE2 caseless) ~= 0.
+	predicate := self rangeFrom: low to: high caseless: caseless.
+	wide := high asInteger > 255 or: [
+			        caseless and: [
+					        (low asInteger to: high asInteger) anySatisfy: [ :code |
+							        (PCRE2UnicodeData equivalents: code) anySatisfy: [ :other |
+									        other > 255 and: [ predicate value: (PCRE2CodeUnit fromInteger: other) ] ] ] ] ].
+	^ PCRE2CharacterNode new
+		  predicate: predicate;
+		  kind: (PCRE2CharacterKind rangeWide: ((low asInteger <= 256 and: [ high asInteger = 16r10FFFF ])
+				   ifTrue: [ #all ]
+				   ifFalse: [
+						   wide
+							   ifTrue: [ #some ]
+							   ifFalse: [ #none ] ]))
 ]
 
 { #category : 'callouts' }
@@ -2105,31 +2326,39 @@ PCRE2PatternParser >> rejectVerbName: name [
 	self syntaxErrorCode: 160
 ]
 
-{ #category : 'parsing' }
+{ #category : 'callouts' }
+PCRE2PatternParser >> repeatCalloutsAfter: size copies: copies [
+	"The callouts past this size stand in a group compiled that many times. They are expanded when they are asked for."
+
+	| sites |
+	(copies = 1 or: [ calloutSites size = size ]) ifTrue: [ ^ self ].
+	sites := calloutSites last: calloutSites size - size.
+	calloutSites
+		removeLast: sites size;
+		add: {
+				copies.
+				sites }
+]
+
+{ #category : 'parsing - classes' }
 PCRE2PatternParser >> sequence [
 
-	| nodes |
+	| nodes node settings |
 	nodes := OrderedCollection new.
 	self skipIgnored.
 	[ self atEnd not and: [ self peek ~= $) and: [ self peek ~= $| ] ] ] whileTrue: [
-			((self wantsAutomaticCalloutAfter: nodes) and: [ (pattern findString: '(?C' startingAt: position) ~= position ]) ifTrue: [
-					nodes add: (self
-							 newCallout: PCRE2 automaticCalloutNumber
-							 string: nil
-							 stringStart: nil
-							 position: position) ].
-			nodes add: self piece.
+			self beginItemIn: nodes at: (self startsQuoting
+					 ifTrue: [ position + 2 ]
+					 ifFalse: [ position ]).
+			settings := {
+				            options.
+				            extraOptions }.
+			node := self quantifiedAtom.
+			(node isKindOf: PCRE2CalloutNode)
+				ifTrue: [ self addWrittenCallout: node to: nodes ]
+				ifFalse: [ (self isNothing: node after: settings) ifFalse: [ nodes add: node ] ].
 			self skipIgnored ].
-	(options bitAnd: PCRE2 autoCallout) ~= 0 ifTrue: [
-			itemLengths at: (self codeUnitOffsetAt: position) put: (self atEnd
-					 ifTrue: [ 0 ]
-					 ifFalse: [ 1 ]).
-			(self wantsAutomaticCalloutAfter: nodes) ifTrue: [
-					nodes add: (self
-							 newCallout: PCRE2 automaticCalloutNumber
-							 string: nil
-							 stringStart: nil
-							 position: position) ] ].
+	self beginItemIn: nodes at: position.
 	^ PCRE2SequenceNode new children: nodes asArray
 ]
 
@@ -2167,6 +2396,9 @@ PCRE2PatternParser >> skipIgnored [
 		consumed := false.
 		(pattern findString: '\Q\E' startingAt: position) = position ifTrue: [
 				position := position + 4.
+				consumed := true ].
+		(self startsQuoting and: [ position + 1 = pattern size ]) ifTrue: [
+				position := position + 2.
 				consumed := true ].
 		(pattern findString: '\E' startingAt: position) = position ifTrue: [
 				position := position + 2.
@@ -2287,6 +2519,13 @@ PCRE2PatternParser >> startOfLinePredicate [
 					  (index < engine subject size or: [ altCircumflex ]) and: [ (convention lengthEndingAt: index in: engine subject) > 0 ] ] ] ]
 ]
 
+{ #category : 'scanning' }
+PCRE2PatternParser >> startsQuoting [
+	"Whether a \Q comes next."
+
+	^ self peek = $\ and: [ position < pattern size and: [ (pattern at: position + 1) = $Q ] ]
+]
+
 { #category : 'parsing - groups' }
 PCRE2PatternParser >> subroutineNode: reference [
 
@@ -2301,9 +2540,15 @@ PCRE2PatternParser >> subroutineNode: reference closingErrorCode: errorCode [
 		            ifTrue: [ self captureReferenceList ]
 		            ifFalse: [ #(  ) ].
 	self expect: $) errorCode: errorCode.
-	^ PCRE2SubroutineNode new
-		  reference: reference;
-		  retainedGroups: retained
+	^ (self subroutineTo: reference) retainedGroups: retained
+]
+
+{ #category : 'parsing' }
+PCRE2PatternParser >> subroutineTo: reference [
+
+	callsSubroutines := true.
+	reference = 0 ifTrue: [ callsWholePattern := true ].
+	^ PCRE2SubroutineNode new reference: reference
 ]
 
 { #category : 'signalling' }
@@ -2559,14 +2804,6 @@ PCRE2PatternParser >> versionCondition [
 	^ result
 ]
 
-{ #category : 'parsing' }
-PCRE2PatternParser >> wantsAutomaticCalloutAfter: nodes [
-	"Whether PCRE2_AUTO_CALLOUT puts a callout after these nodes. A callout written last already stops at the same place."
-
-	(options bitAnd: PCRE2 autoCallout) = 0 ifTrue: [ ^ false ].
-	^ nodes isEmpty or: [ (nodes last isKindOf: PCRE2CalloutNode) not ]
-]
-
 { #category : 'parsing - classes' }
 PCRE2PatternParser >> withExtendedClassDo: block [
 
@@ -2593,4 +2830,13 @@ PCRE2PatternParser >> wordBoundaryPredicateFor: kind [
 		  before := previous >= 0 and: [ word value: (engine subject at: previous + 1) ].
 		  after := index < size and: [ word value: (engine subject at: index + 1) ].
 		  before ~= after = wanted ]
+]
+
+{ #category : 'callouts' }
+PCRE2PatternParser >> writeSites: sites on: stream [
+
+	sites do: [ :each |
+			each isArray
+				ifTrue: [ each first timesRepeat: [ self writeSites: each second on: stream ] ]
+				ifFalse: [ stream nextPut: each ] ]
 ]

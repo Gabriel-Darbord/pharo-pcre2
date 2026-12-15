@@ -68,6 +68,12 @@ PCRE2BackreferenceNode >> extraOptions: flags [
 	extraOptions := flags
 ]
 
+{ #category : 'testing' }
+PCRE2BackreferenceNode >> isGroup [
+
+	^ false
+]
+
 { #category : 'accessing' }
 PCRE2BackreferenceNode >> lengthBoundsUsing: groups names: names visited: visited [
 

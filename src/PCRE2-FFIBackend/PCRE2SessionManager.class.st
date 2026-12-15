@@ -134,8 +134,8 @@ PCRE2SessionManager >> findMatchersToRestore [
 		PCRE2UTF16Matcher.
 		PCRE2UTF32Matcher } do: [ :matcherClass |
 			matcherClass allInstancesDo: [ :matcher |
-					(matcher backend requiresSessionRestore and: [ matcher isNull not ]) ifTrue: [
-						(matchersToRestore at: matcher codeUnitWidth ifAbsentPut: [ OrderedCollection new ]) add: matcher prepareForShutdown ] ] ]
+				(self needsRestoration: matcher) ifTrue: [
+					(matchersToRestore at: matcher codeUnitWidth ifAbsentPut: [ OrderedCollection new ]) add: matcher prepareForShutdown ] ] ]
 ]
 
 { #category : 'enumerating' }
@@ -143,8 +143,7 @@ PCRE2SessionManager >> findObjectsToRestore [
 
 	objectsToRestore := OrderedCollection new.
 	self restorableObjectClasses do: [ :objectClass |
-			objectClass allInstancesDo: [ :object |
-				(object backend requiresSessionRestore and: [ object isNull not ]) ifTrue: [ objectsToRestore add: object prepareForShutdown ] ] ]
+		objectClass allInstancesDo: [ :object | (self needsRestoration: object) ifTrue: [ objectsToRestore add: object prepareForShutdown ] ] ]
 ]
 
 { #category : 'testing' }
@@ -158,6 +157,13 @@ PCRE2SessionManager >> matcherGroupsDo: aBlock [
 	"aBlock takes a code-unit width and its matchers."
 
 	matchersToRestore ifNotNil: [ matchersToRestore keysAndValuesDo: aBlock ]
+]
+
+{ #category : 'testing' }
+PCRE2SessionManager >> needsRestoration: anObject [
+	"An object whose creation failed, such as the matcher of an invalid pattern, has no backend and stays in memory until it is collected."
+
+	^ anObject backend ifNil: [ false ] ifNotNil: [ :backend | backend requiresSessionRestore and: [ anObject isNull not ] ]
 ]
 
 { #category : 'persistence' }
@@ -177,9 +183,7 @@ PCRE2SessionManager >> prepareMatchesForShutdown [
 		PCRE2UTF8Match.
 		PCRE2UTF16Match.
 		PCRE2UTF32Match } do: [ :matchClass |
-			matchClass allInstancesDo: [ :match |
-				(match backend requiresSessionRestore and: [ (match isPersistent or: [ match isNull ]) not ]) ifTrue: [
-					match prepareForShutdown ] ] ]
+		matchClass allInstancesDo: [ :match | ((self needsRestoration: match) and: [ match isPersistent not ]) ifTrue: [ match prepareForShutdown ] ] ]
 ]
 
 { #category : 'persistence' }
@@ -189,9 +193,7 @@ PCRE2SessionManager >> prepareMatchesForSnapshot [
 		PCRE2UTF8Match.
 		PCRE2UTF16Match.
 		PCRE2UTF32Match } do: [ :matchClass |
-			matchClass allInstancesDo: [ :match |
-					(match backend requiresSessionRestore and: [ match isNull not and: [ match resultCode isNotNil ] ]) ifTrue: [
-						match cacheForSnapshot ] ] ]
+		matchClass allInstancesDo: [ :match | ((self needsRestoration: match) and: [ match resultCode isNotNil ]) ifTrue: [ match cacheForSnapshot ] ] ]
 ]
 
 { #category : 'persistence' }

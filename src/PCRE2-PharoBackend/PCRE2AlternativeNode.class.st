@@ -11,6 +11,12 @@ Class {
 	#package : 'PCRE2-PharoBackend'
 }
 
+{ #category : 'accessing' }
+PCRE2AlternativeNode >> branches [
+
+	^ children
+]
+
 { #category : 'testing' }
 PCRE2AlternativeNode >> canAccept [
 
@@ -78,6 +84,12 @@ PCRE2AlternativeNode >> isAnchoredIn: analysis [
 	^ children allSatisfy: [ :branch | branch isAnchoredIn: analysis ]
 ]
 
+{ #category : 'testing' }
+PCRE2AlternativeNode >> isSkippable [
+
+	^ true
+]
+
 { #category : 'optimization' }
 PCRE2AlternativeNode >> isStartLineIn: analysis [
 
@@ -114,6 +126,12 @@ PCRE2AlternativeNode >> maximumLength [
 PCRE2AlternativeNode >> minimumLength [
 
 	^ (children collect: #minimumLength) min
+]
+
+{ #category : 'optimization' }
+PCRE2AlternativeNode >> possessionIn: analysis [
+
+	^ analysis enter: children end: PCRE2GroupEndNode new
 ]
 
 { #category : 'optimization' }

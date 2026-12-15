@@ -5,11 +5,19 @@ Class {
 	#name : 'PCRE2SequenceNode',
 	#superclass : 'PCRE2PatternNode',
 	#instVars : [
-		'children'
+		'children',
+		'bracketed'
 	],
 	#category : 'PCRE2-PharoBackend',
 	#package : 'PCRE2-PharoBackend'
 }
+
+{ #category : 'accessing' }
+PCRE2SequenceNode >> bracket [
+	"Note that this is the whole body of a group, so that the end of that group can be told."
+
+	bracketed := true
+]
 
 { #category : 'testing' }
 PCRE2SequenceNode >> canAccept [
@@ -32,6 +40,7 @@ PCRE2SequenceNode >> children: anArray [
 { #category : 'matching' }
 PCRE2SequenceNode >> executeIn: anEngine state: aState [
 
+	(bracketed = true and: [ anEngine readsGroupEnds ]) ifTrue: [ aState push: PCRE2GroupEndNode new ].
 	children reverseDo: [ :node | aState push: node ].
 	^ aState
 ]
@@ -72,6 +81,12 @@ PCRE2SequenceNode >> isSignificantForStart [
 	"A sequence holding nothing the start optimizations look at, such as the one an inline option setting or a comment leaves behind, is passed over like its children."
 
 	^ self firstSignificantChild isNotNil
+]
+
+{ #category : 'testing' }
+PCRE2SequenceNode >> isSkippable [
+
+	^ true
 ]
 
 { #category : 'optimization' }
@@ -118,6 +133,14 @@ PCRE2SequenceNode >> minimumLength [
 			length := length + child minimumLength.
 			child canAccept ifTrue: [ ^ length ] ].
 	^ length
+]
+
+{ #category : 'optimization' }
+PCRE2SequenceNode >> possessionIn: analysis [
+
+	^ bracketed = true
+		  ifTrue: [ analysis enter: { (PCRE2SequenceNode new children: children) } end: PCRE2GroupEndNode new ]
+		  ifFalse: [ analysis readFirst: children ]
 ]
 
 { #category : 'optimization' }

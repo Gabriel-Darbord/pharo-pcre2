@@ -42,6 +42,7 @@ PCRE2LookaheadNode >> conditionalIn: engine state: state [
 
 	| result |
 	result := engine matchNode: child state: state.
+	engine noteBacktrack.
 	result ifNotNil: [
 			state
 				lastCapture: result lastCapture;
@@ -57,6 +58,7 @@ PCRE2LookaheadNode >> executeIn: engine state: state [
 	result := engine matchNode: child state: state propagate: (positive
 			           ifTrue: [ #positive ]
 			           ifFalse: [ #none ]).
+	(positive not or: [ result isNotNil and: [ result accepted ] ]) ifTrue: [ engine noteBacktrack ].
 	positive ifFalse: [ ^ result ifNil: [ state ] ifNotNil: [ nil ] ].
 	result ifNil: [ ^ nil ].
 	state
@@ -111,6 +113,16 @@ PCRE2LookaheadNode >> positive [
 PCRE2LookaheadNode >> positive: aBoolean [
 
 	positive := aBoolean
+]
+
+{ #category : 'parsing' }
+PCRE2LookaheadNode >> repeatMinimum: minimum maximum: maximum greedy: greedy [
+	"PCRE2 takes a lookaround repeated without limit as optional once past its minimum, which can at most be 65535."
+
+	^ super
+		  repeatMinimum: minimum
+		  maximum: (maximum ifNil: [ minimum + 1 min: 65535 ])
+		  greedy: greedy
 ]
 
 { #category : 'optimization' }

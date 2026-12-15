@@ -17,6 +17,7 @@ Class {
 PCRE2LookaroundEndNode >> acceptIn: engine state: state [
 
 	state assertions ifNotNil: [ :frame | engine trimChoicesTo: frame first ].
+	engine noteBacktrack.
 	self executeIn: engine state: state.
 	^ true
 ]

@@ -9,11 +9,19 @@ Class {
 		'minimum',
 		'maximum',
 		'greedy',
-		'characterRepeat'
+		'characterRepeat',
+		'possessive'
 	],
 	#category : 'PCRE2-PharoBackend',
 	#package : 'PCRE2-PharoBackend'
 }
+
+{ #category : 'accessing' }
+PCRE2RepeatNode >> beginPossessive [
+
+	greedy := true.
+	possessive := true
+]
 
 { #category : 'testing' }
 PCRE2RepeatNode >> canAccept [
@@ -33,11 +41,20 @@ PCRE2RepeatNode >> child: aNode [
 	child := aNode
 ]
 
+{ #category : 'accessing' }
+PCRE2RepeatNode >> compiledCopies [
+	"A group repeated without limit loops in its last copy, and one repeated no times is still written once, for the subroutine calls that may reach it."
+
+	^ (maximum ifNil: [ minimum ]) max: 1
+]
+
 { #category : 'matching' }
 PCRE2RepeatNode >> executeIn: anEngine state: aState [
 
 	(anEngine autoPossess: self state: aState) ifTrue: [ ^ anEngine possessRepeat: self state: aState ].
-	(self isCharacterRepeat and: [ anEngine scansRepeats ]) ifTrue: [ ^ anEngine scanRepeat: self state: aState ].
+	anEngine scansRepeats ifTrue: [
+			self isCharacterRepeat ifTrue: [ ^ anEngine scanRepeat: self state: aState ].
+			(greedy and: [ child characterKind isNotNil ]) ifTrue: [ ^ anEngine scanTurnsOf: self state: aState ] ].
 	aState push: (PCRE2RepeatFrame new
 			 repeat: self;
 			 count: 0;
@@ -89,6 +106,12 @@ PCRE2RepeatNode >> isLeadingDotStar [
 	"Whether this is a dot repeated any number of times, which is the one repetition PCRE2 reads as saying where a match can begin."
 
 	^ minimum = 0 and: [ maximum isNil ]
+]
+
+{ #category : 'testing' }
+PCRE2RepeatNode >> isPossessive [
+
+	^ possessive = true
 ]
 
 { #category : 'optimization' }
@@ -159,9 +182,32 @@ PCRE2RepeatNode >> minimumLength [
 ]
 
 { #category : 'optimization' }
+PCRE2RepeatNode >> possessionIn: analysis [
+
+	child characterKind ifNotNil: [ :kind | ^ maximum = 0 ifFalse: [ analysis compareWith: kind optional: minimum = 0 ] ].
+	(maximum = 0 or: [ child isGroup not ]) ifTrue: [ ^ false ].
+	^ analysis readRepeat: self after: 0
+]
+
+{ #category : 'optimization' }
+PCRE2RepeatNode >> possessionOfPossessiveIn: analysis [
+
+	child characterKind ifNotNil: [ ^ self possessionIn: analysis ].
+	(maximum isNil and: [ minimum < 2 ]) ifTrue: [ ^ false ].
+	^ analysis enter: { self } end: PCRE2GroupEndNode atomic
+]
+
+{ #category : 'optimization' }
 PCRE2RepeatNode >> requiredNode [
 
 	^ minimum > 0 ifTrue: [ child requiredNode ]
+]
+
+{ #category : 'testing' }
+PCRE2RepeatNode >> returnsAfterEachTurn [
+	"Whether PCRE2 runs each turn as a match of its own and comes back from it, as it does for a group repeated possessively and without limit. A callout after it sees that as backtracking."
+
+	^ possessive = true and: [ maximum isNil and: [ child isGroup ] ]
 ]
 
 { #category : 'optimization' }

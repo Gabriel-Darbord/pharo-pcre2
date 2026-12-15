@@ -46,9 +46,16 @@ PCRE2DotNode >> asciiTable [
 ]
 
 { #category : 'optimization' }
-PCRE2DotNode >> canAutoPossess [
+PCRE2DotNode >> characterKind [
 
-	^ true
+	^ PCRE2CharacterKind
+		  type: (dotAll
+				   ifTrue: [ #allAny ]
+				   ifFalse: [
+						   convention mode = PCRE2 newlineAny
+							   ifTrue: [ #anyButLineEnds ]
+							   ifFalse: [ #any ] ])
+		  predicate: nil
 ]
 
 { #category : 'matching' }
@@ -107,6 +114,12 @@ PCRE2DotNode >> executeIn: engine state: state [
 	engine noteInspectionAt: state position.
 	state position: (engine subject nextOffsetFrom: state position).
 	^ state
+]
+
+{ #category : 'testing' }
+PCRE2DotNode >> isGroup [
+
+	^ false
 ]
 
 { #category : 'testing' }

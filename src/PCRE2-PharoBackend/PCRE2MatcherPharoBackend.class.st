@@ -24,11 +24,24 @@ Class {
 		'startCharacterTable',
 		'newlineConvention',
 		'generatedMethod',
-		'generatedOffsets'
+		'generatedOffsets',
+		'possession',
+		'allowsLookaroundResets',
+		'namesLineEnd'
 	],
 	#category : 'PCRE2-PharoBackend',
 	#package : 'PCRE2-PharoBackend'
 }
+
+{ #category : 'matching' }
+PCRE2MatcherPharoBackend >> afterLineEndHalfAt: offset in: text [
+
+	^ (offset > 0 and: [
+			   offset < text size and: [
+					   (text codeUnitAtOffset: offset) = 10 and: [ (text codeUnitAtOffset: offset - 1) = 13 and: [ self skipsLineEndHalves ] ] ] ])
+		  ifTrue: [ offset + 1 ]
+		  ifFalse: [ offset ]
+]
 
 { #category : 'testing' }
 PCRE2MatcherPharoBackend >> allowsEmptyPartial [
@@ -60,7 +73,7 @@ PCRE2MatcherPharoBackend >> canRunGeneratedIn: text options: matchOptions [
 			  matcher context backend calloutBlock isNil and: [
 					  ((matchOptions bitOr: patternMatchOptions) bitAnd: refused) = 0 and: [
 							  (compileOptions bitAnd: PCRE2 endAnchored | PCRE2 firstLine) = 0 and: [
-								  self limitsAreDefault and: [ self generatedMethod isNotNil ] ] ] ] ]
+								  self limitsAreDefault and: [ (self splitsLineEndIn: text) not and: [ self generatedMethod isNotNil ] ] ] ] ] ]
 ]
 
 { #category : 'matching' }
@@ -82,6 +95,23 @@ PCRE2MatcherPharoBackend >> checkOffsetLimitIn: text [
 	offsetLimit := matcher context offsetLimit ifNil: [ ^ self ].
 	offsetLimit > text size ifTrue: [ PCRE2MatchError signal: (PCRE2 translateErrorCode: PCRE2 errorBadOffsetLimitValue) ].
 	(compileOptions bitAnd: PCRE2 useOffsetLimit) = 0 ifTrue: [ PCRE2MatchError signal: (PCRE2 translateErrorCode: -56) ]
+]
+
+{ #category : 'matching' }
+PCRE2MatcherPharoBackend >> checkPartialOptions: matchOptions [
+	"PCRE2 does not combine partial matching with an anchored end."
+
+	((matchOptions bitAnd: PCRE2 partialSoft | PCRE2 partialHard) ~= 0 and: [
+		 ((compileOptions bitOr: matchOptions) bitAnd: PCRE2 endAnchored) ~= 0 ]) ifTrue: [
+		PCRE2MatchError signal: (PCRE2 translateErrorCode: -34) ]
+]
+
+{ #category : 'matching' }
+PCRE2MatcherPharoBackend >> checkStartOf: state from: start [
+	"\K can move the start of a match past its end or before the offset the caller asked for, when a lookaround calls the group it is in."
+
+	(state captures first between: start and: state position) ifTrue: [ ^ self ].
+	allowsLookaroundResets = true ifFalse: [ PCRE2MatchError signal: (PCRE2 translateErrorCode: -75) ]
 ]
 
 { #category : 'matching' }
@@ -127,6 +157,16 @@ PCRE2MatcherPharoBackend >> family [
 PCRE2MatcherPharoBackend >> ffiLibraryName [
 
 	PCRE2UnsupportedFeature signal: 'The Pharo backend does not use a C library'
+]
+
+{ #category : 'matching' }
+PCRE2MatcherPharoBackend >> filtersStartsAnchored: anchored options: matchOptions [
+	"Whether to look for the characters a match can start with. PCRE2 looks for those or for a line start, never both, and not for the characters while matching partially."
+
+	^ startCharacters isNotNil and: [
+			  (startLine and: [ anchored not ]) not and: [
+					  (compileOptions bitAnd: PCRE2 noStartOptimize) = 0 and: [
+						  anchored or: [ (matchOptions bitAnd: PCRE2 partialSoft | PCRE2 partialHard) = 0 ] ] ] ]
 ]
 
 { #category : 'finalization' }
@@ -223,6 +263,7 @@ PCRE2MatcherPharoBackend >> info: option [
 	option = PCRE2 infoCaptureCount ifTrue: [ ^ captureCount ].
 	option = PCRE2 infoNameCount ifTrue: [ ^ names size ].
 	option = PCRE2 infoAllOptions ifTrue: [ ^ compileOptions ].
+	option = PCRE2 infoHasCrOrLf ifTrue: [ ^ namesLineEnd asBit ].
 	option = PCRE2 infoJITSize ifTrue: [ ^ 0 ].
 	PCRE2UnsupportedFeature signal: 'This pattern diagnostic is specific to the FFI backend'
 ]
@@ -231,6 +272,16 @@ PCRE2MatcherPharoBackend >> info: option [
 PCRE2MatcherPharoBackend >> isNull [
 
 	^ false
+]
+
+{ #category : 'matching' }
+PCRE2MatcherPharoBackend >> lacksRequiredCharacterIn: text options: matchOptions [
+	"Whether the subject is without a character every match has, which PCRE2 does not ask while matching partially."
+
+	^ requiredCharacter isNotNil and: [
+			  (compileOptions bitAnd: PCRE2 noStartOptimize) = 0 and: [
+					  (matchOptions bitAnd: PCRE2 partialSoft | PCRE2 partialHard) = 0 and: [
+						  (text anyCodeSatisfy: [ :code | requiredCharacter acceptsCode: code ]) not ] ] ]
 ]
 
 { #category : 'generated matching' }
@@ -276,6 +327,7 @@ PCRE2MatcherPharoBackend >> match: bytes from: start to: length options: matchOp
 	           | PCRE2 noJIT | PCRE2 disableRecurseloopCheck | PCRE2 noUTFCheck | PCRE2 copyMatchedSubject | PCRE2 partialSoft
 	           | PCRE2 partialHard.
 	(matchOptions bitAnd: allowed bitInvert) ~= 0 ifTrue: [ PCRE2UnsupportedFeature signal: 'Unknown match option bits' ].
+	self checkPartialOptions: matchOptions.
 	decoded := self textAndOffsetsFor: bytes length: length.
 	text := decoded first.
 	mapping := decoded second.
@@ -331,12 +383,8 @@ PCRE2MatcherPharoBackend >> matchFragmentsIn: text from: start mapping: mapping 
 PCRE2MatcherPharoBackend >> matchIn: text from: begin matchStart: origin mapping: mapping options: matchOptions matchData: matchData [
 	"Search text, possibly one fragment of a larger subject, for a match beginning at or after begin. \G and PCRE2_NOT_EMPTY_AT_START refer to origin, the offset the caller asked to match from."
 
-	| engine state result anchored lastIndex converted rc candidate filtering jumpsToLineStarts optimizing generated |
-	optimizing := (compileOptions bitAnd: PCRE2 noStartOptimize) = 0 and: [
-		              (matchOptions bitAnd: PCRE2 partialSoft | PCRE2 partialHard) = 0 ].
-	(optimizing and: [
-		 requiredCharacter isNotNil and: [ (text anyCodeSatisfy: [ :code | requiredCharacter acceptsCode: code ]) not ] ]) ifTrue: [
-		^ PCRE2 errorNoMatch ].
+	| engine state result anchored lastIndex converted rc candidate filtering jumpsToLineStarts generated |
+	(self lacksRequiredCharacterIn: text options: matchOptions) ifTrue: [ ^ PCRE2 errorNoMatch ].
 	anchored := ((matchOptions bitOr: compileOptions) bitAnd: PCRE2 anchored) ~= 0.
 	lastIndex := anchored
 		             ifTrue: [ begin ]
@@ -361,14 +409,11 @@ PCRE2MatcherPharoBackend >> matchIn: text from: begin matchStart: origin mapping
 		          heapLimit: self heapLimit;
 		          allowEmptyPartial: self allowsEmptyPartial;
 		          initialPosition: origin;
+		          possession: possession;
 		          matchOptions: (matchOptions bitOr: ((compileOptions bitAnd: PCRE2 endAnchored) bitOr: patternMatchOptions)).
 	engine calloutBlock: matcher context backend calloutBlock mapping: mapping.
-	"PCRE2 looks for the start characters or for a line start, never both, and not for the start characters while matching partially."
 	jumpsToLineStarts := startLine and: [ anchored not ].
-	filtering := startCharacters isNotNil and: [
-			             jumpsToLineStarts not and: [
-					             (compileOptions bitAnd: PCRE2 noStartOptimize) = 0 and: [
-						             anchored or: [ (matchOptions bitAnd: PCRE2 partialSoft | PCRE2 partialHard) = 0 ] ] ] ].
+	filtering := self filtersStartsAnchored: anchored options: matchOptions.
 	candidate := jumpsToLineStarts
 		             ifTrue: [ self lineStartFrom: begin in: text matchStart: origin ]
 		             ifFalse: [ begin ].
@@ -383,6 +428,7 @@ PCRE2MatcherPharoBackend >> matchIn: text from: begin matchStart: origin mapping
 					result := engine run: state.
 					engine abortedCode ifNotNil: [ :code | ^ code ].
 					result ifNotNil: [
+							self checkStartOf: result from: origin.
 							result captures at: 2 put: result position.
 							converted := result captures collect: [ :offset |
 									             offset = PCRE2 unsetOffset
@@ -401,6 +447,7 @@ PCRE2MatcherPharoBackend >> matchIn: text from: begin matchStart: origin mapping
 					engine committed ifTrue: [ ^ PCRE2 errorNoMatch ] ].
 			candidate := text nextOffsetFrom: candidate.
 			engine skipPosition ifNotNil: [ :skip | candidate := candidate max: skip ].
+			candidate := self afterLineEndHalfAt: candidate in: text.
 			jumpsToLineStarts ifTrue: [ candidate := self lineStartFrom: candidate in: text matchStart: origin ] ].
 	engine partialState ifNotNil: [ :partial | ^ self storePartial: partial mapping: mapping into: matchData ].
 	matchData mark: engine lastMark.
@@ -487,8 +534,11 @@ PCRE2MatcherPharoBackend >> root: aNode parser: parser [
 	patternLimits := parser patternLimits.
 	patternMatchOptions := parser patternMatchOptions.
 	calloutSites := parser calloutSites.
+	possession := parser possession.
+	allowsLookaroundResets := parser allowsLookaroundResets.
 	maximumLookbehind := parser maximumLookbehind.
 	newlineMode := parser newlineMode.
+	namesLineEnd := parser namesLineEnd.
 	newlineConvention := PCRE2NewlineConvention new mode: newlineMode.
 	bsrMode := parser bsrMode.
 	captureCount := parser captureCount.
@@ -537,6 +587,20 @@ PCRE2MatcherPharoBackend >> runGeneratedIn: text from: begin to: last mapping: m
 PCRE2MatcherPharoBackend >> serialize [
 
 	PCRE2UnsupportedFeature signal: 'C bytecode serialization is specific to the FFI backend'
+]
+
+{ #category : 'matching' }
+PCRE2MatcherPharoBackend >> skipsLineEndHalves [
+	"Whether a match that failed at a CR is tried next after the LF that follows it. PCRE2 does so when CRLF ends a line, unless the pattern names either of them."
+
+	^ namesLineEnd ~= true and: [ { PCRE2 newlineCRLF. PCRE2 newlineAny. PCRE2 newlineAnyCRLF } includes: newlineMode ]
+]
+
+{ #category : 'matching' }
+PCRE2MatcherPharoBackend >> splitsLineEndIn: text [
+	"Whether a written method would try a start between a CR and an LF, which it does not know to skip."
+
+	^ self skipsLineEndHalves and: [ text storage includes: 13 ]
 ]
 
 { #category : 'matching' }

@@ -26,21 +26,32 @@ PCRE2RepeatFrame >> count: anInteger [
 	count := anInteger
 ]
 
+{ #category : 'testing' }
+PCRE2RepeatFrame >> endsPossessiveLoop [
+
+	^ repeat isPossessive and: [ repeat maximum isNil and: [ count >= repeat minimum ] ]
+]
+
 { #category : 'matching' }
 PCRE2RepeatFrame >> executeIn: anEngine state: aState [
 
 	| canStop canRepeat next |
 	canStop := count >= repeat minimum.
-	canRepeat := (repeat maximum isNil or: [ count < repeat maximum ]) and: [
-			             previousPosition ~= aState position or: [
-				             (previousCaptures isNotNil and: [ previousCaptures ~= aState captures ]) or: [ canStop not ] ] ].
+	(canStop and: [ count > 0 and: [ repeat returnsAfterEachTurn ] ]) ifTrue: [ anEngine noteBacktrack ].
+	canRepeat := repeat maximum
+		             ifNil: [ canStop not or: [ previousPosition ~= aState position ] ]
+		             ifNotNil: [ :maximum |
+				             count < maximum and: [
+						             previousPosition ~= aState position or: [
+								             (previousCaptures isNotNil and: [ previousCaptures ~= aState captures ]) or: [
+									             canStop not or: [ anEngine hasCallouts ] ] ] ] ].
 	canRepeat ifFalse: [ ^ canStop ifTrue: [ aState ] ].
 	next := aState copy.
 	next push: (self class new
 			 repeat: repeat;
 			 count: count + 1;
 			 previousPosition: aState position;
-			 previousCaptures: (repeat child maximumLength = 0 ifTrue: [ aState captures copy ])).
+			 previousCaptures: ((repeat maximum isNotNil and: [ repeat child maximumLength = 0 ]) ifTrue: [ aState captures copy ])).
 	next push: repeat child.
 	canStop ifFalse: [ ^ next ].
 	repeat greedy
@@ -50,6 +61,13 @@ PCRE2RepeatFrame >> executeIn: anEngine state: aState [
 		ifFalse: [
 				anEngine enqueue: next.
 				^ aState ]
+]
+
+{ #category : 'optimization' }
+PCRE2RepeatFrame >> possessionIn: analysis [
+
+	analysis atGroupEnd ifNotNil: [ ^ false ].
+	^ analysis readRepeat: repeat after: count
 ]
 
 { #category : 'accessing' }

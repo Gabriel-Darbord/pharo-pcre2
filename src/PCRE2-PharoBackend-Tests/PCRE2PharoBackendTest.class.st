@@ -1287,6 +1287,29 @@ PCRE2PharoBackendTest >> testRelativeAndOctalReferences [
 ]
 
 { #category : 'tests' }
+PCRE2PharoBackendTest >> testRepetitionGivesBackWhatTheNextItemCanMatch [
+	"PCRE2 makes these repetitions possessive although what follows can match what they took, and finds nothing."
+
+	| options |
+	options := PCRE2 utf | PCRE2 ucp.
+	{
+		('\w+\x{300}' -> #( 97 16r300 )).
+		('\w+\p{Mn}' -> #( 97 16r300 )).
+		('\w+\p{Pc}' -> #( 97 95 )).
+		('\R+\s' -> #( 10 10 )).
+		('\p{scx:Deva}+\p{scx:Beng}' -> #( 16r964 16r964 )).
+		('a\R?.' -> #( 97 13 )) } do: [ :case |
+			| subject |
+			subject := String withAll: (case value collect: [ :code | Character value: code ]).
+			self
+				assert: ((PCRE2Compiler new
+						  backend: PCRE2CompilerPharoBackend;
+						  options: options;
+						  compile: case key) matches: subject)
+				description: case key ]
+]
+
+{ #category : 'tests' }
 PCRE2PharoBackendTest >> testScanSubstringAssertions [
 
 	| matcher match |

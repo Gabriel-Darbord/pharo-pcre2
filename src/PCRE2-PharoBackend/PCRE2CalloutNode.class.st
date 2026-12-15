@@ -35,6 +35,18 @@ PCRE2CalloutNode >> maximumLength [
 	^ 0
 ]
 
+{ #category : 'optimization' }
+PCRE2CalloutNode >> possessionIn: analysis [
+
+	^ nil
+]
+
+{ #category : 'accessing' }
+PCRE2CalloutNode >> site [
+
+	^ site
+]
+
 { #category : 'accessing' }
 PCRE2CalloutNode >> site: calloutSite [
 

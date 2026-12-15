@@ -33,7 +33,9 @@ Class {
 		'earliestConsulted',
 		'originalSubject',
 		'lastInspected',
-		'allowEmptyPartial'
+		'allowEmptyPartial',
+		'possession',
+		'enclosingTasks'
 	],
 	#category : 'PCRE2-PharoBackend',
 	#package : 'PCRE2-PharoBackend'
@@ -79,8 +81,9 @@ PCRE2MatchEngine >> allowEmptyPartial: aBoolean [
 
 { #category : 'optimization' }
 PCRE2MatchEngine >> autoPossess: repeat state: state [
+	"Whether PCRE2 makes this repetition possessive. That changes no match found by backtracking, so it is worked out only for the callouts, which would otherwise see the attempts it saves."
 
-	^ false
+	^ self hasCallouts and: [ self canPossess: repeat state: state ]
 ]
 
 { #category : 'matching' }
@@ -114,7 +117,7 @@ PCRE2MatchEngine >> backtrack: kind boundary: frame state: state [
 { #category : 'callouts' }
 PCRE2MatchEngine >> beginMatchAt: position [
 
-	calloutFlags := PCRE2 calloutStartMatch.
+	calloutFlags := calloutFlags bitOr: PCRE2 calloutStartMatch.
 	candidateStart := position.
 	earliestConsulted := position
 ]
@@ -153,8 +156,13 @@ PCRE2MatchEngine >> callout: site state: state [
 PCRE2MatchEngine >> calloutBlock: block mapping: mapping [
 
 	calloutBlock := block.
-	codeUnitMapping := mapping.
-	calloutFlags := PCRE2 calloutStartMatch
+	codeUnitMapping := mapping
+]
+
+{ #category : 'optimization' }
+PCRE2MatchEngine >> canPossess: repeat state: state [
+
+	^ possession isNotNil and: [ possession copy canPossess: repeat before: state tasks within: enclosingTasks ]
 ]
 
 { #category : 'matching' }
@@ -263,6 +271,12 @@ PCRE2MatchEngine >> hardPartialFound [
 	^ hardPartialFound
 ]
 
+{ #category : 'callouts' }
+PCRE2MatchEngine >> hasCallouts [
+
+	^ calloutBlock isNotNil
+]
+
 { #category : 'limits' }
 PCRE2MatchEngine >> heapLimit: kibibytes [
 
@@ -284,7 +298,8 @@ PCRE2MatchEngine >> initialPosition: anInteger [
 { #category : 'initialization' }
 PCRE2MatchEngine >> initialize [
 
-	hardPartialFound := false
+	hardPartialFound := false.
+	calloutFlags := 0
 ]
 
 { #category : 'matching' }
@@ -323,7 +338,7 @@ PCRE2MatchEngine >> matchNode: node state: state [
 { #category : 'matching' }
 PCRE2MatchEngine >> matchNode: node state: state propagate: mode [
 
-	| savedChoices savedOptions savedCommit savedSkip savedFailure savedBase nested result failure savedStorage savedOuter |
+	| savedChoices savedOptions savedCommit savedSkip savedFailure savedBase nested result failure savedStorage savedOuter savedEnclosing |
 	savedChoices := choices.
 	savedStorage := queuedStorage.
 	savedOuter := outerStates.
@@ -332,6 +347,10 @@ PCRE2MatchEngine >> matchNode: node state: state propagate: mode [
 		               (queuedStorage ifNil: [ 0 ]).
 		               outerStates.
 		               choices }.
+	savedEnclosing := enclosingTasks.
+	enclosingTasks := {
+		                  state tasks.
+		                  savedEnclosing }.
 	savedOptions := matchOptions.
 	savedCommit := committed.
 	savedSkip := skipPosition.
@@ -350,6 +369,7 @@ PCRE2MatchEngine >> matchNode: node state: state propagate: mode [
 			choices := savedChoices.
 			queuedStorage := savedStorage.
 			outerStates := savedOuter.
+			enclosingTasks := savedEnclosing.
 			matchOptions := savedOptions.
 			committed := savedCommit.
 			skipPosition := savedSkip.
@@ -395,6 +415,13 @@ PCRE2MatchEngine >> nextChoice [
 	^ state
 ]
 
+{ #category : 'callouts' }
+PCRE2MatchEngine >> noteBacktrack [
+	"The next callout event says that PCRE2 went back since the one before it."
+
+	calloutFlags := calloutFlags bitOr: PCRE2 calloutBacktrack
+]
+
 { #category : 'matching' }
 PCRE2MatchEngine >> noteEndOfSubject: state [
 	"An assertion's answer depended on where the subject ends, which PCRE2 counts however little the attempt has consumed."
@@ -428,10 +455,56 @@ PCRE2MatchEngine >> notePartial: state [
 		self noteEndOfSubject: state ]
 ]
 
+{ #category : 'matching' }
+PCRE2MatchEngine >> noteUnfinished: state [
+	"The item just matched could have taken more text. PCRE2 counts that as it does an item that found none."
+
+	self notePartial: state
+]
+
 { #category : 'accessing' }
 PCRE2MatchEngine >> partialState [
 
 	^ partialState
+]
+
+{ #category : 'optimization' }
+PCRE2MatchEngine >> possessRepeat: node state: aState [
+	"Take as many characters as there are and leave no choice to come back to."
+
+	| scan start read |
+	node child isSingleCharacter ifFalse: [ ^ self possessTurnsOf: node state: aState ].
+	start := aState position.
+	scan := node child countIn: self from: start limit: node maximum.
+	read := scan third.
+	read ifNotNil: [
+			self noteInspectionAt: start.
+			self noteInspectionAt: read ].
+	aState position: scan second.
+	((node maximum isNil or: [ scan first < node maximum ]) and: [ scan second >= subject size ]) ifTrue: [ self notePartial: aState ].
+	^ scan first < node minimum ifFalse: [ aState ]
+]
+
+{ #category : 'optimization' }
+PCRE2MatchEngine >> possessTurnsOf: node state: aState [
+	"The same for an item that can take several characters, such as \R or \X."
+
+	| count next |
+	count := 0.
+	[ node maximum isNil or: [ count < node maximum ] ] whileTrue: [
+			next := node child executeIn: self state: aState copy.
+			hardPartialFound ifTrue: [ ^ nil ].
+			next ifNil: [ ^ count < node minimum ifFalse: [ aState ] ].
+			aState position: next position.
+			count := count + 1 ].
+	^ aState
+]
+
+{ #category : 'accessing' }
+PCRE2MatchEngine >> possession: aPossessionAnalysis [
+	"The analysis that says which repetitions PCRE2 makes possessive, or nil when the pattern asks for none."
+
+	possession := aPossessionAnalysis
 ]
 
 { #category : 'private' }
@@ -447,15 +520,19 @@ PCRE2MatchEngine >> prepareRunFor: aState [
 	self enqueue: aState
 ]
 
+{ #category : 'optimization' }
+PCRE2MatchEngine >> readsGroupEnds [
+	"Whether the end of a group has to be in the task list, which only the possessive analysis reads."
+
+	^ self hasCallouts and: [ possession isNotNil ]
+]
+
 { #category : 'matching' }
 PCRE2MatchEngine >> run: aState [
 
-	| state node firstChoice |
+	| state node |
 	self prepareRunFor: aState.
-	firstChoice := true.
 	[ choices isEmpty ] whileFalse: [
-			firstChoice ifFalse: [ calloutFlags := calloutFlags bitOr: PCRE2 calloutBacktrack ].
-			firstChoice := false.
 			state := self nextChoice.
 			[ state isNotNil ] whileTrue: [
 					subject := state subjectText ifNil: [ originalSubject ].
@@ -469,7 +546,8 @@ PCRE2MatchEngine >> run: aState [
 							steps > limit ifTrue: [ PCRE2MatchError signal: 'match limit exceeded' ].
 							node := state pop.
 							state := self executeNode: node state: state.
-							(hardPartialFound or: [ abortedCode isNotNil ]) ifTrue: [ ^ nil ] ] ] ].
+							(hardPartialFound or: [ abortedCode isNotNil ]) ifTrue: [ ^ nil ] ] ].
+			self noteBacktrack ].
 	^ nil
 ]
 
@@ -501,6 +579,25 @@ PCRE2MatchEngine >> scanRepeat: node state: aState [
 PCRE2MatchEngine >> scanSubjectTo: end [
 
 	^ originalSubject prefixTo: end
+]
+
+{ #category : 'optimization' }
+PCRE2MatchEngine >> scanTurnsOf: node state: aState [
+	"Count off a greedy repetition of an item that can take several characters, such as \R or \X, and keep each shorter run as a choice."
+
+	| ends count next |
+	ends := OrderedCollection new.
+	count := 0.
+	[
+		next := (node maximum isNil or: [ count < node maximum ]) ifTrue: [ node child executeIn: self state: aState copy ].
+		hardPartialFound = true ifTrue: [ ^ nil ].
+		next isNotNil ] whileTrue: [
+			count >= node minimum ifTrue: [ ends add: aState position ].
+			aState position: next position.
+			count := count + 1 ].
+	count < node minimum ifTrue: [ ^ nil ].
+	ends do: [ :end | self enqueue: (aState copy position: end) ].
+	^ aState
 ]
 
 { #category : 'optimization' }

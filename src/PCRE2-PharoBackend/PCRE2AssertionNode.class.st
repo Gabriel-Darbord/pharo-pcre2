@@ -69,6 +69,16 @@ PCRE2AssertionNode >> multiline: aBoolean [
 	multiline := aBoolean
 ]
 
+{ #category : 'optimization' }
+PCRE2AssertionNode >> possessionIn: analysis [
+
+	| type |
+	type := kind.
+	(#( endSubject endBeforeFinalNewline endLine ) includes: type) ifFalse: [ ^ false ].
+	(type == #endLine and: [ multiline ]) ifTrue: [ type := #endLineMultiline ].
+	^ analysis compareWith: (PCRE2CharacterKind type: type predicate: nil) optional: false
+]
+
 { #category : 'accessing' }
 PCRE2AssertionNode >> predicate: aBlock [
 

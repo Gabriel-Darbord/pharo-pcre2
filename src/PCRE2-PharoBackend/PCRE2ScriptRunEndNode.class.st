@@ -19,6 +19,12 @@ PCRE2ScriptRunEndNode >> executeIn: engine state: state [
 	^ (PCRE2UnicodeData isScriptRun: characters from: 1 to: characters size) ifTrue: [ state ]
 ]
 
+{ #category : 'optimization' }
+PCRE2ScriptRunEndNode >> possessionIn: analysis [
+
+	^ analysis atScriptRunEnd
+]
+
 { #category : 'accessing' }
 PCRE2ScriptRunEndNode >> start: position [
 
