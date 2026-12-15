@@ -34,6 +34,10 @@ For the regular expression syntax itself, see the [official PCRE2 documentation]
 
 Developed on Pharo 14 and targeting Pharo 15. Pharo 10, 11, 12, 13, 14 and 15 are verified in CI, with and without the C library.
 
+## PCRE2 Versions
+
+The Pharo backend follows PCRE2 10.50. The FFI backend accepts any PCRE2 10.x library. CI tests it with 10.50 and with the version Ubuntu packages.
+
 ## License
 
 MIT. The Unicode data the Pharo backend matches against is under the [Unicode License V3](docs/Unicode-LICENSE.txt), and PCRE2's property-name and error-message catalogues under the [PCRE2 licence](docs/PCRE2-LICENCE.md).
