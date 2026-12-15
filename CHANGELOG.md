@@ -27,6 +27,7 @@ This release follows PCRE2 10.50. The C binding keeps working with older 10.x li
 - **A pattern that starts with `(*NOTEMPTY)`, `(*NOTEMPTY_ATSTART)` or `(*NO_JIT)` matches the same with JIT as without.** The first two were ignored, and the third made matches fail.
 - **`PCRE2 class>>optionsFor: #jit_match` lists the options that function takes**: `noUTFCheck` is one, `noJIT` and `copyMatchedSubject` are not.
 - **An automatic callout no longer comes between a written callout and the item after it** in the Pharo backend.
+- **A match the C library refuses has no mark.** The mark was read after an error too, where PCRE2 leaves the one of the match before, or, before 10.50, an uninitialized pointer that could crash the VM.
 - **A callout that ends a match in the Pharo backend ends it at once**, also from inside a lookaround or an atomic group, and in DFA matching. Other alternatives used to run first, and a later callout could change the result.
 
 ## 2.2.1 — 2026-11-29

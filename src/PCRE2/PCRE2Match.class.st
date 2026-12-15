@@ -72,9 +72,9 @@ PCRE2Match >> captureIndexesNamed: groupName [
 
 { #category : 'private' }
 PCRE2Match >> captureMark [
-	"Take the MARK name this attempt ended on while its pattern is still alive. On the C backend the name is a pointer into the compiled pattern, which dangles once the pattern is freed, so it is read once, here. No mark is recorded as the empty string, so that later reads never go back to the pointer."
+	"Take the MARK name this attempt ended on while its pattern is still alive. On the C backend the name is a pointer into the compiled pattern, which dangles once the pattern is freed, so it is read once, here. No mark is recorded as the empty string, so that later reads never go back to the pointer. After an error, PCRE2 can leave the pointer as it was, and in match data that no match has used, releases before 10.50 leave it uninitialized: only a match, a partial match or no match has a mark to read."
 
-	backend isNull ifTrue: [ ^ mark := '' ].
+	(backend isNull or: [ resultCode < PCRE2 errorPartial ]) ifTrue: [ ^ mark := '' ].
 	^ mark := self getMark
 ]
 

@@ -98,6 +98,30 @@ PCRE2MatchTest >> testLastMatchIndex [
 ]
 
 { #category : 'tests' }
+PCRE2MatchTest >> testMarkIsNotReadAfterAnError [
+	"A match PCRE2 refuses leaves the mark of the match data as it was: the one of the match before, or an uninitialized pointer."
+
+	| regex match |
+	regex := '(*MARK:seen)b' asPerlCompatibleRegex.
+	match := regex newMatchData.
+	regex
+		matchBytes: #[ 98 ]
+		from: 1
+		to: 1
+		into: match.
+	self assert: match mark equals: 'seen'.
+	self
+		should: [
+				regex
+					matchBytes: #[ 255 ]
+					from: 1
+					to: 1
+					into: match ]
+		raise: PCRE2MatchError.
+	self assert: match mark isNil
+]
+
+{ #category : 'tests' }
 PCRE2MatchTest >> testMarkOutlivesTheCompiledPatternItPointedInto [
 	"A match keeps no reference to its matcher, so the pattern its mark pointed into can go while the match is still around. This is the guarantee a caller gets: the name is the match's own, and freeing the pattern cannot change it.
 
