@@ -1,4 +1,4 @@
-[![Pharo version](https://img.shields.io/badge/Pharo-10%20%7C%2011%20%7C%2012%20%7C%2013%20%7C%2014%20%7C%2015-%23aac9ff.svg)](https://github.com/pharo-project/Pharo)
+[![Pharo version](https://img.shields.io/badge/Pharo-9--15-%23aac9ff.svg)](https://github.com/pharo-project/Pharo)
 ![Build Info](https://github.com/Gabriel-Darbord/pharo-pcre2/workflows/CI/badge.svg)
 [![Coverage Status](https://coveralls.io/repos/github/Gabriel-Darbord/pharo-pcre2/badge.svg?branch=main)](https://coveralls.io/github/Gabriel-Darbord/pharo-pcre2?branch=main)
 
@@ -32,7 +32,7 @@ For the regular expression syntax itself, see the [official PCRE2 documentation]
 
 ## Pharo Versions
 
-Developed on Pharo 14 and targeting Pharo 15. Pharo 10, 11, 12, 13, 14 and 15 are verified in CI, and the C library on 10, 14 and 15.
+Developed on Pharo 14 and targeting Pharo 15. Pharo 9, 10, 11, 12, 13, 14 and 15 are verified in CI, and the C library on 9, 14 and 15.
 
 ## PCRE2 Versions
 

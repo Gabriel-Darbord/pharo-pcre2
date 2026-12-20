@@ -38,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        smalltalk: [ Pharo64-10, Pharo64-11, Pharo64-12, Pharo64-13, Pharo64-14, Pharo64-15 ]
+        smalltalk: [ Pharo64-9.0, Pharo64-10, Pharo64-11, Pharo64-12, Pharo64-13, Pharo64-14, Pharo64-15 ]
     name: ${{ matrix.smalltalk }}
     steps:
       - uses: actions/checkout@v7
@@ -61,8 +61,9 @@ jobs:
           flag-name: Pharo64-14
           fail-on-error: false
 
-  # What this checks, that the FFI backend loads without the Pharo one, is the same on
-  # every Pharo version.
+  # What this checks, that the FFI backend loads without the Pharo one, does not depend
+  # on the Pharo version: the compatibility packages it adds on older ones need nothing
+  # of the Pharo backend.
   ffi-only:
     needs: changes
     runs-on: ubuntu-latest
@@ -90,7 +91,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        smalltalk: [ Pharo64-10, Pharo64-15 ]
+        smalltalk: [ Pharo64-9.0, Pharo64-15 ]
     name: ${{ matrix.smalltalk }} with the C library
     steps:
       - uses: actions/checkout@v7
