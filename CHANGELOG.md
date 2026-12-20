@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Pharo 9 is supported**, and verified in CI with and without the C library. The baseline loads there the compatibility packages it loads on Pharo 10, and two more: `PCRE2-Compatibility-Before10`, which brings the tools `SpAbstractPresenter>>open` and `build`, and `PCRE2-FFIBackend-Compatibility-Before10`, which brings the C binding `TFProcessLocalWorker`, the runner it calls out on.
+
 ## 2.3.0 — 2026-12-15
 
 This release follows PCRE2 10.50. The C binding keeps working with older 10.x libraries.

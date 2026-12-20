@@ -1,5 +1,5 @@
 "
-What the C binding uses of Pharo 11 and later, for Pharo 10: registering a callback with the worker of a process-local runner. The baseline loads it on Pharo 10 with PCRE2-FFIBackend.
+What the C binding uses of Pharo 11 and later, for Pharo 9 and 10: registering a callback with the worker of a process-local runner. The baseline loads it on Pharo 9 and 10 with PCRE2-FFIBackend.
 "
 Class {
 	#name : 'ManifestPCRE2FFIBackendCompatibilityBefore11',

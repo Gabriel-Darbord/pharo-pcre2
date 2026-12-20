@@ -59,16 +59,21 @@ BaselineOfPCRE2 >> baseline: spec [
 			spec group: 'default' with: #( 'Core' 'Pharo' ).
 			spec group: 'All' with: #( 'Backends' 'Tools' 'Tests' ) ].
 	spec
-		for: #( #'pharo10.x' #'pharo11.x' #'pharo12.x' #'pharo13.x' #'pharo14.x' )
+		for: #( #'pharo9.x' #'pharo10.x' #'pharo11.x' #'pharo12.x' #'pharo13.x' #'pharo14.x' )
 		do: [ "These images carry Unicode 9.0 tables, so the Pharo backend brings its own general categories, case folding and digits."
 				spec package: 'PCRE2-UnicodeCompat' with: [ spec requires: #( 'PCRE2-UnicodeProperties' ) ].
 				spec package: 'PCRE2-PharoBackend' with: [ spec includes: #( 'PCRE2-UnicodeCompat' ) ] ].
-	spec for: #( #'pharo10.x' #'pharo11.x' ) do: [ "What the tools use of Pharo 12 and later, for the versions before it."
+	spec for: #( #'pharo9.x' #'pharo10.x' #'pharo11.x' ) do: [ "What the tools use of Pharo 12 and later, for the versions before it."
 			spec package: 'PCRE2-Compatibility-Before12'.
 			spec package: 'PCRE2-Tools' with: [ spec requires: #( 'PCRE2-Compatibility-Before12' ) ] ].
-	spec for: #'pharo10.x' do: [ "What the tools and the C binding use of Pharo 11 and later, for Pharo 10."
+	spec for: #( #'pharo9.x' #'pharo10.x' ) do: [ "What the tools and the C binding use of Pharo 11 and later, for Pharo 9 and 10."
 			spec package: 'PCRE2-Compatibility-Before11'.
 			spec package: 'PCRE2-Tools' with: [ spec requires: #( 'PCRE2-Compatibility-Before11' ) ].
 			spec package: 'PCRE2-FFIBackend-Compatibility-Before11' with: [ spec requires: #( 'PCRE2-FFIBackend' ) ].
-			spec package: 'PCRE2-FFIBackend' with: [ spec includes: #( 'PCRE2-FFIBackend-Compatibility-Before11' ) ] ]
+			spec package: 'PCRE2-FFIBackend' with: [ spec includes: #( 'PCRE2-FFIBackend-Compatibility-Before11' ) ] ].
+	spec for: #'pharo9.x' do: [ "What the tools and the C binding use of Pharo 10 and later, for Pharo 9."
+			spec package: 'PCRE2-Compatibility-Before10'.
+			spec package: 'PCRE2-Tools' with: [ spec requires: #( 'PCRE2-Compatibility-Before10' ) ].
+			spec package: 'PCRE2-FFIBackend-Compatibility-Before10'.
+			spec package: 'PCRE2-FFIBackend' with: [ spec requires: #( 'PCRE2-FFIBackend-Compatibility-Before10' ) ] ]
 ]
