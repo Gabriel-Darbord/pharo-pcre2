@@ -346,11 +346,13 @@ PCRE2DebugSessionTest >> testDebuggerPresenterUsesSession [
 
 { #category : 'tests' }
 PCRE2DebugSessionTest >> testDebuggerPresenterWindowCarriesATitle [
-	"The window is opened, since Pharo 9 gives a window the title of its presenter only when it opens it."
+	"The presenter initializes the window itself, since Pharo 9 does so only when it opens it."
 
-	| window |
-	window := (PCRE2DebuggerPresenter onPattern: 'ab' subject: 'ab') open.
-	[ self assert: window title equals: PCRE2DebuggerPresenter title ] ensure: [ window close ].
+	| presenter window |
+	presenter := PCRE2DebuggerPresenter onPattern: 'ab' subject: 'ab'.
+	window := presenter asWindow.
+	presenter initializeWindow: window.
+	self assert: window title equals: PCRE2DebuggerPresenter title.
 	self assert: PCRE2DebuggerPresenter title equals: 'PCRE2 Debugger'
 ]
 
